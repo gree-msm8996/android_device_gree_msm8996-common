@@ -8893,15 +8893,24 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
     }
 
+    /*
+     * G0245D: ANDROID_CONTROL_AE_PRECAPTURE_ID / ANDROID_CONTROL_AF_TRIGGER_ID
+     * are camera1-era keys that Camera2 replaced with the *_TRIGGER state
+     * machine.  The AOSP Camera2 app happens to send both, but other clients
+     * (and the camera1->camera2 shims) send the trigger alone, in which case
+     * the original "trigger && id" test silently dropped the request and the
+     * daemon never saw it.  Accept the trigger on its own and fall back to id
+     * 0, which is what the camera1 path used for its first trigger anyway.
+     */
     cam_trigger_t aecTrigger;
     aecTrigger.trigger = CAM_AEC_TRIGGER_IDLE;
     aecTrigger.trigger_id = -1;
-    if (frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER)&&
-        frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_ID)) {
+    if (frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER)) {
         aecTrigger.trigger =
             frame_settings.find(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER).data.u8[0];
         aecTrigger.trigger_id =
-            frame_settings.find(ANDROID_CONTROL_AE_PRECAPTURE_ID).data.i32[0];
+            frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_ID) ?
+            frame_settings.find(ANDROID_CONTROL_AE_PRECAPTURE_ID).data.i32[0] : 0;
         if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_META_AEC_PRECAPTURE_TRIGGER,
                 aecTrigger)) {
             rc = BAD_VALUE;
@@ -8910,14 +8919,14 @@ int QCamera3HardwareInterface::translateToHalMetadata
                 aecTrigger.trigger, aecTrigger.trigger_id);
     }
 
-    /*af_trigger must come with a trigger id*/
-    if (frame_settings.exists(ANDROID_CONTROL_AF_TRIGGER) &&
-        frame_settings.exists(ANDROID_CONTROL_AF_TRIGGER_ID)) {
+    /* af_trigger may arrive without a trigger id (see the note above) */
+    if (frame_settings.exists(ANDROID_CONTROL_AF_TRIGGER)) {
         cam_trigger_t af_trigger;
         af_trigger.trigger =
             frame_settings.find(ANDROID_CONTROL_AF_TRIGGER).data.u8[0];
         af_trigger.trigger_id =
-            frame_settings.find(ANDROID_CONTROL_AF_TRIGGER_ID).data.i32[0];
+            frame_settings.exists(ANDROID_CONTROL_AF_TRIGGER_ID) ?
+            frame_settings.find(ANDROID_CONTROL_AF_TRIGGER_ID).data.i32[0] : 0;
         if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_META_AF_TRIGGER, af_trigger)) {
             rc = BAD_VALUE;
         }
