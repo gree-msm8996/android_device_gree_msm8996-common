@@ -138,23 +138,28 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
 # Camera
-# The Android 6 stock Gree HAL (camera.msm8996.so) and the stock
-# libmmcamera_interface / libmmjpeg_interface blobs are installed from
-# vendor/gree (msm8996-common-vendor.mk); they are ABI-consistent with the
-# stock mm-qcamera-daemon. Only the Android 11 framework boundary is shimmed
-# (libgu2 / libshim_camera / libshim_metadata / libshim_mutex). The LineageOS
-# QCamera2 HAL is deliberately NOT built for this device.
-# libqomx_core is still source-built (camera/mm-image-codec): the stock
-# libmmjpeg_interface.so DT_NEEDEDs it and no stock blob exists for it.
+# The HAL (camera.msm8996), the mm-camera-interface and the mm-jpeg-interface
+# are built from the source in camera/ (QCamera2 + mm-image-codec). The daemon
+# and the modules it dlopen()s are the LeEco mm-camera 2.11 set installed from
+# vendor/gree; the stock Gree Android 6 HAL is gone.
+#
+# Three libraries bridge the Android 6 blobs onto Android 11:
+#   libcamshim      - sensor-manager stubs (DT_NEEDED of the stats module)
+#   libshim_mutex   - pthread fixes the daemon double-destroys a mutex on
+#   mm-qcamera-daemon - the daemon with libshim_mutex bolted onto DT_NEEDED,
+#                     see camera_blobs/BLOBS.md for the patch procedure
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider@2.4-impl:32 \
     android.hardware.camera.provider@2.4-service \
-    libgu2 \
-    libshim_camera \
-    libqomx_core
+    camera.msm8996 \
+    libcamshim \
+    libmmcamera_interface \
+    libmmjpeg_interface \
+    libqomx_core \
+    libshim_mutex
 
 PRODUCT_COPY_FILES += \
-    device/gree/msm8996-common/camera_shims/gree-camera.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/gree-camera.rc
+    device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon
 
 # CNE
 PRODUCT_PACKAGES += \

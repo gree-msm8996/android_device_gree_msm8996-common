@@ -100,12 +100,9 @@ TARGET_SUPPORT_HAL1 := false
 TARGET_USES_MEDIA_EXTENSIONS := true
 TARGET_USES_QTI_CAMERA_DEVICE := true
 USE_DEVICE_SPECIFIC_CAMERA := true
-# G0245D ships the stock Android6 camera HAL + mm-camera/jpeg/lib2d interface
-# blobs via PRODUCT_COPY_FILES (vendor/gree). The LOS QCamera2 source modules
-# (camera.msm8996, libmmcamera_interface, libmmjpeg_interface,
-# libmmlib2d_interface) install to the same paths, so their build rules are
-# disabled to avoid duplicate-target collisions in ckati.
-TARGET_USES_STOCK_CAMERA_HAL := true
+# The camera HAL (camera.msm8996) and its two interface libs are built from the
+# source in camera/ - the stock Gree Android 6 blob is no longer used, so the
+# mm-camera-interface / mm-jpeg-interface build rules are enabled again.
 
 # Display
 MAX_VIRTUAL_DISPLAY_DIMENSION := 4096

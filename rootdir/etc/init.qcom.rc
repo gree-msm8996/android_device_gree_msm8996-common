@@ -100,6 +100,11 @@ on post-fs-data
     # Create folder for mm-qcamera-daemon
     mkdir /data/misc/camera 0770 camera camera
     mkdir /data/vendor/camera 0770 camera camera
+    # mm-camera 2.11 (source-built QCamera2) uses /data/vendor/qcam for the
+    # daemon<->HAL unix sockets instead of /data/misc/camera.  Create it here
+    # so init labels it vendor_camera_data_file (see ../sepolicy/file_contexts)
+    # before mm-qcamera-daemon starts binding.
+    mkdir /data/vendor/qcam 0770 camera camera
 
     mkdir /data/vendor/ramdump 0771 root system
     mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth

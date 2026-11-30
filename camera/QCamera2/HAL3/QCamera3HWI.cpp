@@ -1,4 +1,4 @@
-/* Copyright (c) 2012-2017, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2012-2016, The Linux Foundation. All rights reserved.
 *
 * Redistribution and use in source and binary forms, with or without
 * modification, are permitted provided that the following conditions are
@@ -65,8 +65,6 @@ namespace qcamera {
 
 #define DATA_PTR(MEM_OBJ,INDEX) MEM_OBJ->getPtr( INDEX )
 
-#define TIME_SOURCE ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN
-
 #define EMPTY_PIPELINE_DELAY 2
 #define PARTIAL_RESULT_COUNT 2
 #define FRAME_SKIP_DELAY     0
@@ -91,6 +89,7 @@ namespace qcamera {
 #define MAX_HFR_BATCH_SIZE     (8)
 #define REGIONS_TUPLE_COUNT    5
 #define HDR_PLUS_PERF_TIME_OUT  (7000) // milliseconds
+#define BURST_REPROCESS_PERF_TIME_OUT  (1000) // milliseconds
 // Set a threshold for detection of missing buffers //seconds
 #define MISSING_REQUEST_BUF_TIMEOUT 3
 #define FLUSH_TIMEOUT 3
@@ -103,8 +102,6 @@ namespace qcamera {
                                               CAM_QCOM_FEATURE_SCALE |\
                                               CAM_QCOM_FEATURE_CAC |\
                                               CAM_QCOM_FEATURE_CDS )
-/* Per configuration size for static metadata length*/
-#define PER_CONFIGURATION_SIZE_3 (3)
 
 #define TIMEOUT_NEVER -1
 
@@ -113,43 +110,6 @@ const camera_metadata_t *gStaticMetadata[MM_CAMERA_MAX_NUM_SENSORS];
 extern pthread_mutex_t gCamLock;
 volatile uint32_t gCamHal3LogLevel = 1;
 extern uint8_t gNumCameraSessions;
-
-/* G0245D: the stock mm-qcamera-daemon is from the CM13/CAF6 era.  In that
- * metadata_buffer_t, CAM_INTF_META_STREAM_INFO is enum 108 and its payload is
- * at base+0x3D650 (196 bytes, confirmed from the stock HAL's
- * QCameraParameters::sendStreamConfigInfo()).  This LOS HAL uses enum 112 and
- * a different payload offset, so daemon never sees the stream configuration
- * that normally triggers ISP resource allocation.  Mirror it into the stock
- * slot before every set_parms() that carries stream info. */
-static void g0245d_mirror_stream_info(metadata_buffer_t *buf,
-                                      const cam_stream_size_info_t &info)
-{
-    if (buf == NULL) {
-        return;
-    }
-    uint8_t *base = reinterpret_cast<uint8_t *>(buf);
-    base[108] = 1;  /* is_valid[CAM_INTF_META_STREAM_INFO] in stock layout */
-    const size_t kBufSize = 196;
-    size_t n = sizeof(info) < kBufSize ? sizeof(info) : kBufSize;
-    memcpy(base + 0x3D650, &info, n);
-}
-
-/* G0245D: same ABI gap for CAM_INTF_PARM_HAL_VERSION.  In the stock
- * metadata_buffer_t the get_pointer_of() TBH branch for enum 1 returns
- * base+0x3D0C8 (0x3D000+0xC8); the LOS HAL writes to base+0x72DB0.  The
- * stock daemon therefore reads HAL version 0 and logs
- * "sensor_pick_get_method_by_hal: Invalid HAL version : 0".  Mirror the
- * value into the stock slot. */
-static void g0245d_mirror_hal_version(metadata_buffer_t *buf, int32_t version)
-{
-    if (buf == NULL) {
-        return;
-    }
-    uint8_t *base = reinterpret_cast<uint8_t *>(buf);
-    base[1] = 1;  /* is_valid[CAM_INTF_PARM_HAL_VERSION] in stock layout */
-    int32_t stock_version = version;
-    memcpy(base + 0x3D0C8, &stock_version, sizeof(stock_version));
-}
 
 const QCamera3HardwareInterface::QCameraPropMap QCamera3HardwareInterface::CDS_MAP [] = {
     {"On",  CAM_CDS_MODE_ON},
@@ -406,8 +366,6 @@ QCamera3HardwareInterface::QCamera3HardwareInterface(uint32_t cameraId,
       mOpMode(CAMERA3_STREAM_CONFIGURATION_NORMAL_MODE),
       mFirstFrameNumberInBatch(0),
       mNeedSensorRestart(false),
-      mMinInFlightRequests(MIN_INFLIGHT_REQUESTS),
-      mMaxInFlightRequests(MAX_INFLIGHT_REQUESTS),
       mLdafCalibExist(false),
       mPowerHintEnabled(false),
       mLastCustIntentFrmNum(-1),
@@ -416,19 +374,13 @@ QCamera3HardwareInterface::QCamera3HardwareInterface(uint32_t cameraId,
       mIsMainCamera(true),
       mLinkedCameraId(0),
       m_pRelCamSyncHeap(NULL),
-      m_pRelCamSyncBuf(NULL),
-      mBootToMonoTimestampOffset(0),
-      mUseAVTimer(false)
+      m_pRelCamSyncBuf(NULL)
 {
     getLogLevel();
     m_perfLock.lock_init();
     mCommon.init(gCamCapability[cameraId]);
     mCameraDevice.common.tag = HARDWARE_DEVICE_TAG;
-#ifndef USE_HAL_3_3
-    mCameraDevice.common.version = CAMERA_DEVICE_API_VERSION_3_4;
-#else
     mCameraDevice.common.version = CAMERA_DEVICE_API_VERSION_3_3;
-#endif
     mCameraDevice.common.close = close_camera_device;
     mCameraDevice.ops = &mCameraOps;
     mCameraDevice.priv = this;
@@ -436,17 +388,10 @@ QCamera3HardwareInterface::QCamera3HardwareInterface(uint32_t cameraId,
     // TODO: hardcode for now until mctl add support for min_num_pp_bufs
     //TBD - To see if this hardcoding is needed. Check by printing if this is filled by mctl to 3
     gCamCapability[cameraId]->min_num_pp_bufs = 3;
-    pthread_condattr_t mCondAttr;
 
-    pthread_condattr_init(&mCondAttr);
-    pthread_condattr_setclock(&mCondAttr, CLOCK_MONOTONIC);
+    pthread_cond_init(&mBuffersCond, NULL);
 
-    pthread_cond_init(&mBuffersCond, &mCondAttr);
-
-    pthread_cond_init(&mRequestCond, &mCondAttr);
-
-    pthread_condattr_destroy(&mCondAttr);
-
+    pthread_cond_init(&mRequestCond, NULL);
     mPendingLiveRequest = 0;
     mCurrentRequestId = -1;
     pthread_mutex_init(&mMutex, NULL);
@@ -472,10 +417,6 @@ QCamera3HardwareInterface::QCamera3HardwareInterface(uint32_t cameraId,
     memset(prop, 0, sizeof(prop));
     property_get("persist.camera.tnr.video", prop, "0");
     m_bTnrVideo = (uint8_t)atoi(prop);
-
-    memset(prop, 0, sizeof(prop));
-    property_get("persist.camera.avtimer.debug", prop, "0");
-    m_debug_avtimer = (uint8_t)atoi(prop);
 
     //Load and read GPU library.
     lib_surface_utils = NULL;
@@ -505,38 +446,11 @@ QCamera3HardwareInterface::~QCamera3HardwareInterface()
 {
     LOGD("E");
 
-    int32_t rc = 0;
-
     /* Turn off current power hint before acquiring perfLock in case they
      * conflict with each other */
     disablePowerHint();
 
     m_perfLock.lock_acq();
-
-    // unlink of dualcam
-    if (mIsDeviceLinked) {
-        m_pRelCamSyncBuf->sync_control = CAM_SYNC_RELATED_SENSORS_OFF;
-        pthread_mutex_lock(&gCamLock);
-
-        if (mIsMainCamera == 1) {
-            m_pRelCamSyncBuf->mode = CAM_MODE_PRIMARY;
-            m_pRelCamSyncBuf->type = CAM_TYPE_MAIN;
-            // related session id should be session id of linked session
-            m_pRelCamSyncBuf->related_sensor_session_id = sessionId[mLinkedCameraId];
-        } else {
-            m_pRelCamSyncBuf->mode = CAM_MODE_SECONDARY;
-            m_pRelCamSyncBuf->type = CAM_TYPE_AUX;
-            m_pRelCamSyncBuf->related_sensor_session_id = sessionId[mLinkedCameraId];
-        }
-        pthread_mutex_unlock(&gCamLock);
-
-        rc = mCameraHandle->ops->sync_related_sensors(
-                mCameraHandle->camera_handle, m_pRelCamSyncBuf);
-        if (rc < 0) {
-            LOGE("Dualcam: Unlink failed, but still proceed to close");
-        }
-        mIsDeviceLinked = false;
-    }
 
     /* We need to stop all streams before deleting any stream */
     if (mRawDumpChannel) {
@@ -608,10 +522,8 @@ QCamera3HardwareInterface::~QCamera3HardwareInterface()
             stream_config_info.buffer_info.min_buffers = MIN_INFLIGHT_REQUESTS;
             stream_config_info.buffer_info.max_buffers =
                     m_bIs4KVideo ? 0 : MAX_INFLIGHT_REQUESTS;
-            clear_metadata_buffer(mParameters);
             ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_STREAM_INFO,
                     stream_config_info);
-            g0245d_mirror_stream_info(mParameters, stream_config_info);
             int rc = mCameraHandle->ops->set_parms(mCameraHandle->camera_handle, mParameters);
             if (rc < 0) {
                 LOGE("set_parms failed for unconfigure");
@@ -647,6 +559,7 @@ QCamera3HardwareInterface::~QCamera3HardwareInterface()
     m_perfLock.lock_deinit();
 
     pthread_cond_destroy(&mRequestCond);
+
     pthread_cond_destroy(&mBuffersCond);
 
     pthread_mutex_destroy(&mMutex);
@@ -835,23 +748,6 @@ int QCamera3HardwareInterface::openCamera()
         pthread_mutex_unlock(&gCamLock);
     }
 
-    // Setprop to decide the time source (whether boottime or monotonic).
-    // By default, use monotonic time.
-    property_get("persist.camera.time.monotonic", value, "1");
-    mBootToMonoTimestampOffset = 0;
-    if (atoi(value) == 1) {
-        // if monotonic is set, then need to use time in monotonic.
-        // So, Measure the clock offset between BOOTTIME and MONOTONIC
-        // The clock domain source for ISP is BOOTTIME and
-        // for display is MONOTONIC
-        // The below offset is used to convert from clock domain of other subsystem
-        // (hardware composer) to that of camera. Assumption is that this
-        // offset won't change during the life cycle of the camera device. In other
-        // words, camera device shouldn't be open during CPU suspend.
-        mBootToMonoTimestampOffset = QCameraCommon::getBootToMonoTimeOffset();
-    }
-    LOGH("mBootToMonoTimestampOffset = %lld", mBootToMonoTimestampOffset);
-
     //fill the session id needed while linking dual cam
     pthread_mutex_lock(&gCamLock);
     rc = mCameraHandle->ops->get_session_id(mCameraHandle->camera_handle,
@@ -911,17 +807,6 @@ int QCamera3HardwareInterface::closeCamera()
 
     LOGI("[KPI Perf]: E PROFILE_CLOSE_CAMERA camera id %d",
              mCameraId);
-
-    // unmap memory for related cam sync buffer
-    mCameraHandle->ops->unmap_buf(mCameraHandle->camera_handle,
-            CAM_MAPPING_BUF_TYPE_SYNC_RELATED_SENSORS_BUF);
-    if (NULL != m_pRelCamSyncHeap) {
-        m_pRelCamSyncHeap->deallocate();
-        delete m_pRelCamSyncHeap;
-        m_pRelCamSyncHeap = NULL;
-        m_pRelCamSyncBuf = NULL;
-    }
-
     rc = mCameraHandle->ops->close_camera(mCameraHandle->camera_handle);
     mCameraHandle = NULL;
 
@@ -940,6 +825,13 @@ int QCamera3HardwareInterface::closeCamera()
             setCameraLaunchStatus(false);
         }
         pthread_mutex_unlock(&gCamLock);
+    }
+
+    if (NULL != m_pRelCamSyncHeap) {
+        m_pRelCamSyncHeap->deallocate();
+        delete m_pRelCamSyncHeap;
+        m_pRelCamSyncHeap = NULL;
+        m_pRelCamSyncBuf = NULL;
     }
 
     if (mExifParams.debug_params) {
@@ -1011,6 +903,7 @@ int QCamera3HardwareInterface::initialize(
 
 err1:
     pthread_mutex_unlock(&mMutex);
+
     return rc;
 }
 
@@ -1216,17 +1109,6 @@ int32_t QCamera3HardwareInterface::getSensorOutputSize(cam_dimension_t &sensor_d
         return rc;
     }
 
-    /* G0245D: the stock mm-qcamera-daemon was built with the CM13/CAF6
-     * metadata_buffer_t and reads MAX_DIMENSION at 0x3D5B0, whereas this HAL
-     * writes it at the LOS offset (0x73264).  Mirror the two dimension words
-     * into the stock slot so the daemon can configure the sensor -> ISP link.
-     * The stock slot is far outside any LOS param, so this cannot corrupt
-     * normal HAL-side params. */
-    {
-        cam_dimension_t *stockMax = (cam_dimension_t *)((uint8_t *)mParameters + 0x3D5B0);
-        *stockMax = max_dim;
-    }
-
     rc = mCameraHandle->ops->set_parms(mCameraHandle->camera_handle, mParameters);
     if (rc != NO_ERROR) {
         LOGE("Failed to set CAM_INTF_PARM_MAX_DIMENSION");
@@ -1244,24 +1126,7 @@ int32_t QCamera3HardwareInterface::getSensorOutputSize(cam_dimension_t &sensor_d
     }
 
     READ_PARAM_ENTRY(mParameters, CAM_INTF_PARM_RAW_DIMENSION, sensor_dim);
-    /* G0245D: daemon answers RAW_DIMENSION in the stock slot 0x3D5B8. */
-    {
-        cam_dimension_t stockRaw =
-                *(cam_dimension_t *)((uint8_t *)mParameters + 0x3D5B8);
-        if (stockRaw.width > 0 && stockRaw.height > 0)
-            sensor_dim = stockRaw;
-    }
     LOGH("sensor output dimension = %d x %d", sensor_dim.width, sensor_dim.height);
-
-    /* G0245D: the stock daemon does not answer RAW_DIMENSION (returns 0x0),
-     * which makes QCamera3CropRegionMapper silently reject its update and
-     * leaves crop mapping uninitialised.  Fall back to the sensor array size
-     * we installed in the capability blob. */
-    if (sensor_dim.width <= 0 || sensor_dim.height <= 0) {
-        sensor_dim = gCamCapability[mCameraId]->pixel_array_size;
-        LOGW("G0245D: RAW_DIMENSION was 0x0, using %dx%d",
-                sensor_dim.width, sensor_dim.height);
-    }
 
     return rc;
 }
@@ -1388,7 +1253,7 @@ void QCamera3HardwareInterface::updateFpsInPreviewBuffer(metadata_buffer_t *meta
                 (1U << CAM_STREAM_TYPE_PREVIEW))) {
                 IF_META_AVAILABLE(cam_fps_range_t, float_range,
                     CAM_INTF_PARM_FPS_RANGE, metadata) {
-                    typeof (MetaData_t::refreshrate) cameraFps = float_range->max_fps;
+                    int32_t cameraFps = float_range->max_fps;
                     struct private_handle_t *priv_handle =
                         (struct private_handle_t *)(*(j->buffer));
                     setMetaData(priv_handle, UPDATE_REFRESH_RATE, &cameraFps);
@@ -1505,9 +1370,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
     for (List<stream_info_t*>::iterator it = mStreamInfo.begin();
             it != mStreamInfo.end(); it++) {
         QCamera3ProcessingChannel *channel = (QCamera3ProcessingChannel*)(*it)->stream->priv;
-        if (channel) {
-          channel->stop();
-        }
+        channel->stop();
         (*it)->status = INVALID;
     }
 
@@ -1566,7 +1429,6 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
     cam_dimension_t largeYuv888Size = {0, 0};
     cam_dimension_t maxViewfinderSize = {0, 0};
     bool bJpegExceeds4K = false;
-    bool bJpegOnEncoder = false;
     bool bUseCommonFeatureMask = false;
     cam_feature_mask_t commonFeatureMask = 0;
     bool bSmallJpegSize = false;
@@ -1669,7 +1531,6 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                 if (isOnEncoder(maxViewfinderSize, newStream->width,
                         newStream->height)) {
                     numStreamsOnEncoder++;
-                    bJpegOnEncoder = true;
                 }
                 width_ratio = CEIL_DIVISION(gCamCapability[mCameraId]->active_array_size.width,
                         newStream->width);
@@ -1770,21 +1631,6 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
     /* Check if BLOB size is greater than 4k in 4k recording case */
     if (m_bIs4KVideo && bJpegExceeds4K) {
         LOGE("HAL doesn't support Blob size greater than 4k in 4k recording");
-        pthread_mutex_unlock(&mMutex);
-        return -EINVAL;
-    }
-
-    // When JPEG and preview streams share VFE output, CPP will not apply CAC2
-    // on JPEG stream. So disable such configurations to ensure CAC2 is applied.
-    // Don't fail for reprocess configurations. Also don't fail if bJpegExceeds4K
-    // is not true. Otherwise testMandatoryOutputCombinations will fail with following
-    // configurations:
-    //    {[PRIV, PREVIEW] [PRIV, RECORD] [JPEG, RECORD]}
-    //    {[PRIV, PREVIEW] [YUV, RECORD] [JPEG, RECORD]}
-    //    (These two configurations will not have CAC2 enabled even in HQ modes.)
-    if (!isZsl && bJpegOnEncoder && bJpegExceeds4K && bUseCommonFeatureMask) {
-        ALOGE("%s: Blob size greater than 4k and multiple streams are on encoder output",
-                __func__);
         pthread_mutex_unlock(&mMutex);
         return -EINVAL;
     }
@@ -1926,7 +1772,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
             gCamCapability[mCameraId]->color_arrangement);
     mMetadataChannel = new QCamera3MetadataChannel(mCameraHandle->camera_handle,
                     mChannelHandle, mCameraHandle->ops, captureResultCb,
-                    setBufferErrorStatus, &padding_info, metadataFeatureMask, this);
+                    &padding_info, metadataFeatureMask, this);
     if (mMetadataChannel == NULL) {
         LOGE("failed to allocate metadata channel");
         rc = -ENOMEM;
@@ -1948,33 +1794,36 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
         setPAAFSupport(analysisFeatureMask, CAM_STREAM_TYPE_ANALYSIS,
                 gCamCapability[mCameraId]->color_arrangement);
         cam_analysis_info_t analysisInfo;
-        int32_t ret = NO_ERROR;
-        ret = mCommon.getAnalysisInfo(
+        rc = mCommon.getAnalysisInfo(
                 FALSE,
                 TRUE,
                 analysisFeatureMask,
                 &analysisInfo);
-        if (ret == NO_ERROR) {
-            mAnalysisChannel = new QCamera3SupportChannel(
-                    mCameraHandle->camera_handle,
-                    mChannelHandle,
-                    mCameraHandle->ops,
-                    &analysisInfo.analysis_padding_info,
-                    analysisFeatureMask,
-                    CAM_STREAM_TYPE_ANALYSIS,
-                    &analysisInfo.analysis_max_res,
-                    (analysisInfo.analysis_format
-                    == CAM_FORMAT_Y_ONLY ? CAM_FORMAT_Y_ONLY
-                    : CAM_FORMAT_YUV_420_NV21),
-                    analysisInfo.hw_analysis_supported,
-                    gCamCapability[mCameraId]->color_arrangement,
-                    this,
-                    0); // force buffer count to 0
-        } else {
-            LOGW("getAnalysisInfo failed, ret = %d", ret);
+        if (rc != NO_ERROR) {
+            LOGE("getAnalysisInfo failed, ret = %d", rc);
+            pthread_mutex_unlock(&mMutex);
+            return rc;
         }
+
+        mAnalysisChannel = new QCamera3SupportChannel(
+                mCameraHandle->camera_handle,
+                mChannelHandle,
+                mCameraHandle->ops,
+                &analysisInfo.analysis_padding_info,
+                analysisFeatureMask,
+                CAM_STREAM_TYPE_ANALYSIS,
+                &analysisInfo.analysis_max_res,
+                (analysisInfo.analysis_format
+                == CAM_FORMAT_Y_ONLY ? CAM_FORMAT_Y_ONLY
+                : CAM_FORMAT_YUV_420_NV21),
+                analysisInfo.hw_analysis_supported,
+                gCamCapability[mCameraId]->color_arrangement,
+                this,
+                0); // force buffer count to 0
         if (!mAnalysisChannel) {
-            LOGW("Analysis channel cannot be created");
+            LOGE("H/W Analysis channel cannot be created");
+            pthread_mutex_unlock(&mMutex);
+            return -ENOMEM;
         }
     }
 
@@ -2021,9 +1870,6 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     if (m_bTnrEnabled && m_bTnrVideo) {
                         mStreamConfigInfo.postprocess_mask[mStreamConfigInfo.num_streams] |=
                             CAM_QCOM_FEATURE_CPP_TNR;
-                        //TNR and CDS are mutually exclusive. So reset CDS from feature mask
-                        mStreamConfigInfo.postprocess_mask[mStreamConfigInfo.num_streams] &=
-                                ~CAM_QCOM_FEATURE_CDS;
                     }
                 } else {
                         mStreamConfigInfo.type[mStreamConfigInfo.num_streams] =
@@ -2031,9 +1877,6 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     if (m_bTnrEnabled && m_bTnrPreview) {
                         mStreamConfigInfo.postprocess_mask[mStreamConfigInfo.num_streams] |=
                                 CAM_QCOM_FEATURE_CPP_TNR;
-                        //TNR and CDS are mutually exclusive. So reset CDS from feature mask
-                        mStreamConfigInfo.postprocess_mask[mStreamConfigInfo.num_streams] &=
-                                ~CAM_QCOM_FEATURE_CDS;
                     }
                     padding_info.width_padding = mSurfaceStridePadding;
                     padding_info.height_padding = CAM_PAD_TO_2;
@@ -2161,7 +2004,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     ) {
                         channel = new QCamera3RegularChannel(mCameraHandle->camera_handle,
                                 mChannelHandle, mCameraHandle->ops, captureResultCb,
-                                setBufferErrorStatus, &gCamCapability[mCameraId]->padding_info,
+                                &gCamCapability[mCameraId]->padding_info,
                                 this,
                                 newStream,
                                 (cam_stream_type_t)
@@ -2191,7 +2034,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                         }
                         channel = new QCamera3RegularChannel(mCameraHandle->camera_handle,
                                 mChannelHandle, mCameraHandle->ops, captureResultCb,
-                                setBufferErrorStatus, &gCamCapability[mCameraId]->padding_info,
+                                &gCamCapability[mCameraId]->padding_info,
                                 this,
                                 newStream,
                                 (cam_stream_type_t)
@@ -2212,7 +2055,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     channel = new QCamera3YUVChannel(mCameraHandle->camera_handle,
                             mChannelHandle,
                             mCameraHandle->ops, captureResultCb,
-                            setBufferErrorStatus, &padding_info,
+                            &padding_info,
                             this,
                             newStream,
                             (cam_stream_type_t)
@@ -2234,7 +2077,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     mRawChannel = new QCamera3RawChannel(
                             mCameraHandle->camera_handle, mChannelHandle,
                             mCameraHandle->ops, captureResultCb,
-                            setBufferErrorStatus, &padding_info,
+                            &padding_info,
                             this, newStream,
                             mStreamConfigInfo.postprocess_mask[mStreamConfigInfo.num_streams],
                             mMetadataChannel,
@@ -2254,7 +2097,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     mPictureChannel = new QCamera3PicChannel(
                             mCameraHandle->camera_handle, mChannelHandle,
                             mCameraHandle->ops, captureResultCb,
-                            setBufferErrorStatus, &padding_info, this, newStream,
+                            &padding_info, this, newStream,
                             mStreamConfigInfo.postprocess_mask[mStreamConfigInfo.num_streams],
                             m_bIs4KVideo, isZsl, mMetadataChannel,
                             (m_bIsVideo ? 1 : MAX_INFLIGHT_BLOB));
@@ -2364,16 +2207,11 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
         setPAAFSupport(callbackFeatureMask,
                 CAM_STREAM_TYPE_CALLBACK,
                 gCamCapability[mCameraId]->color_arrangement);
-        int32_t ret = NO_ERROR;
-        ret = mCommon.getAnalysisInfo(FALSE, TRUE, callbackFeatureMask, &supportInfo);
-        if (ret != NO_ERROR) {
-            /* Ignore the error for Mono camera
-             * because the PAAF bit mask is only set
-             * for CAM_STREAM_TYPE_ANALYSIS stream type
-             */
-            if (gCamCapability[mCameraId]->color_arrangement != CAM_FILTER_ARRANGEMENT_Y) {
-                LOGW("getAnalysisInfo failed, ret = %d", ret);
-            }
+        rc = mCommon.getAnalysisInfo(FALSE, TRUE, callbackFeatureMask, &supportInfo);
+        if (rc != NO_ERROR) {
+            LOGE("getAnalysisInfo failed, ret = %d", rc);
+            pthread_mutex_unlock(&mMutex);
+            return rc;
         }
         mSupportChannel = new QCamera3SupportChannel(
                 mCameraHandle->camera_handle,
@@ -2386,7 +2224,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                 CAM_FORMAT_YUV_420_NV21,
                 supportInfo.hw_analysis_supported,
                 gCamCapability[mCameraId]->color_arrangement,
-                this, 0);
+                this);
         if (!mSupportChannel) {
             LOGE("dummy channel cannot be created");
             pthread_mutex_unlock(&mMutex);
@@ -2433,7 +2271,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
         mDummyBatchChannel = new QCamera3RegularChannel(mCameraHandle->camera_handle,
                 mChannelHandle,
                 mCameraHandle->ops, captureResultCb,
-                setBufferErrorStatus, &gCamCapability[mCameraId]->padding_info,
+                &gCamCapability[mCameraId]->padding_info,
                 this,
                 &mDummyBatchStream,
                 CAM_STREAM_TYPE_VIDEO,
@@ -2927,9 +2765,9 @@ void QCamera3HardwareInterface::handleBatchMetadata(
             if (last_frame_capture_time) {
                 //Infer timestamp
                 first_frame_capture_time = last_frame_capture_time -
-                        (((loopCount - 1) * NSEC_PER_SEC) / (double) mHFRVideoFps);
+                        (((loopCount - 1) * NSEC_PER_SEC) / mHFRVideoFps);
                 capture_time =
-                        first_frame_capture_time + (i * NSEC_PER_SEC / (double) mHFRVideoFps);
+                        first_frame_capture_time + (i * NSEC_PER_SEC / mHFRVideoFps);
                 ADD_SET_PARAM_ENTRY_TO_BATCH(metadata,
                         CAM_INTF_META_SENSOR_TIMESTAMP, capture_time);
                 LOGD("batch capture_time: %lld, capture_time: %lld",
@@ -2938,8 +2776,7 @@ void QCamera3HardwareInterface::handleBatchMetadata(
         }
         pthread_mutex_lock(&mMutex);
         handleMetadataWithLock(metadata_buf,
-                false /* free_and_bufdone_meta_buf */,
-                (i == 0) /* first metadata in the batch metadata */);
+                false /* free_and_bufdone_meta_buf */);
         pthread_mutex_unlock(&mMutex);
     }
 
@@ -2950,19 +2787,6 @@ void QCamera3HardwareInterface::handleBatchMetadata(
     }
 }
 
-void QCamera3HardwareInterface::notifyError(uint32_t frameNumber,
-        camera3_error_msg_code_t errorCode)
-{
-    camera3_notify_msg_t notify_msg;
-    memset(&notify_msg, 0, sizeof(camera3_notify_msg_t));
-    notify_msg.type = CAMERA3_MSG_ERROR;
-    notify_msg.message.error.error_code = errorCode;
-    notify_msg.message.error.error_stream = NULL;
-    notify_msg.message.error.frame_number = frameNumber;
-    mCallbackOps->notify(mCallbackOps, &notify_msg);
-
-    return;
-}
 /*===========================================================================
  * FUNCTION   : handleMetadataWithLock
  *
@@ -2971,15 +2795,12 @@ void QCamera3HardwareInterface::notifyError(uint32_t frameNumber,
  * PARAMETERS : @metadata_buf: metadata buffer
  *              @free_and_bufdone_meta_buf: Buf done on the meta buf and free
  *                 the meta buf in this method
- *              @firstMetadataInBatch: Boolean to indicate whether this is the
- *                  first metadata in a batch. Valid only for batch mode
  *
  * RETURN     :
  *
  *==========================================================================*/
 void QCamera3HardwareInterface::handleMetadataWithLock(
-    mm_camera_super_buf_t *metadata_buf, bool free_and_bufdone_meta_buf,
-    bool firstMetadataInBatch)
+    mm_camera_super_buf_t *metadata_buf, bool free_and_bufdone_meta_buf)
 {
     ATRACE_CALL();
     if ((mFlushPerf) || (ERROR == mState) || (DEINIT == mState)) {
@@ -2999,12 +2820,6 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
     int64_t capture_time;
     nsecs_t currentSysTime;
 
-    // Convert Boottime from camera to Monotime except for VT usecase where AVTimer is used.
-    uint8_t timestampSource = TIME_SOURCE;
-    nsecs_t timeOffset = mBootToMonoTimestampOffset;
-    if (mUseAVTimer || (ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN != timestampSource))
-        timeOffset = 0;
-
     int32_t *p_frame_number_valid =
             POINTER_OF_META(CAM_INTF_META_FRAME_NUMBER_VALID, metadata);
     uint32_t *p_frame_number = POINTER_OF_META(CAM_INTF_META_FRAME_NUMBER, metadata);
@@ -3013,7 +2828,7 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
             POINTER_OF_META(CAM_INTF_META_URGENT_FRAME_NUMBER_VALID, metadata);
     uint32_t *p_urgent_frame_number =
             POINTER_OF_META(CAM_INTF_META_URGENT_FRAME_NUMBER, metadata);
-    IF_META_AVAILABLE(cam_stream_ID_t, p_cam_frame_drop, CAM_INTF_META_FRAME_DROPPED,
+    IF_META_AVAILABLE(cam_frame_dropped_t, p_cam_frame_drop, CAM_INTF_META_FRAME_DROPPED,
             metadata) {
         LOGD("Dropped frame info for frame_number_valid %d, frame_number %d",
                  *p_frame_number_valid, *p_frame_number);
@@ -3030,7 +2845,7 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
     }
     frame_number_valid =        *p_frame_number_valid;
     frame_number =              *p_frame_number;
-    capture_time =              *p_capture_time - timeOffset;
+    capture_time =              *p_capture_time;
     urgent_frame_number_valid = *p_urgent_frame_number_valid;
     urgent_frame_number =       *p_urgent_frame_number;
     currentSysTime =            systemTime(CLOCK_MONOTONIC);
@@ -3040,18 +2855,10 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
         if ( (currentSysTime - req.timestamp) >
             s2ns(MISSING_REQUEST_BUF_TIMEOUT) ) {
             for (auto &missed : req.mPendingBufferList) {
-                assert(missed.stream->priv);
-                if (missed.stream->priv) {
-                    QCamera3Channel *ch = (QCamera3Channel *)(missed.stream->priv);
-                    assert(ch->mStreams[0]);
-                    if (ch->mStreams[0]) {
-                        LOGE("Cancel missing frame = %d, buffer = %p,"
-                            "stream type = %d, stream format = %d",
-                            req.frame_number, missed.buffer,
-                            ch->mStreams[0]->getMyType(), missed.stream->format);
-                        ch->timeoutFrame(req.frame_number);
-                    }
-                }
+                LOGE("Current frame: %d. Missing: frame = %d, buffer = %p,"
+                    "stream type = %d, stream format = %d",
+                    frame_number, req.frame_number, missed.buffer,
+                    missed.stream->stream_type, missed.stream->format);
             }
         }
     }
@@ -3123,33 +2930,39 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
 
         // Check whether any stream buffer corresponding to this is dropped or not
         // If dropped, then send the ERROR_BUFFER for the corresponding stream
-        if (p_cam_frame_drop) {
+        // The API does not expect a blob buffer to be dropped
+        if (p_cam_frame_drop && p_cam_frame_drop->frame_dropped) {
             /* Clear notify_msg structure */
             camera3_notify_msg_t notify_msg;
             memset(&notify_msg, 0, sizeof(camera3_notify_msg_t));
             for (List<RequestedBufferInfo>::iterator j = i->buffers.begin();
                     j != i->buffers.end(); j++) {
-                QCamera3ProcessingChannel *channel = (QCamera3ProcessingChannel *)j->stream->priv;
-                uint32_t streamID = channel->getStreamID(channel->getStreamTypeMask());
-                for (uint32_t k = 0; k < p_cam_frame_drop->num_streams; k++) {
-                    if (streamID == p_cam_frame_drop->stream_request[k].streamID) {
-                        // Send Error notify to frameworks with CAMERA3_MSG_ERROR_BUFFER
-                        LOGE("Start of reporting error frame#=%u, streamID=%u",
-                                 i->frame_number, streamID);
-                        notify_msg.type = CAMERA3_MSG_ERROR;
-                        notify_msg.message.error.frame_number = i->frame_number;
-                        notify_msg.message.error.error_code = CAMERA3_MSG_ERROR_BUFFER ;
-                        notify_msg.message.error.error_stream = j->stream;
-                        mCallbackOps->notify(mCallbackOps, &notify_msg);
-                        LOGE("End of reporting error frame#=%u, streamID=%u",
-                                i->frame_number, streamID);
-                        PendingFrameDropInfo PendingFrameDrop;
-                        PendingFrameDrop.frame_number=i->frame_number;
-                        PendingFrameDrop.stream_ID = streamID;
-                        // Add the Frame drop info to mPendingFrameDropList
-                        mPendingFrameDropList.push_back(PendingFrameDrop);
+               if (j->stream->format != HAL_PIXEL_FORMAT_BLOB) {
+                   QCamera3ProcessingChannel *channel = (QCamera3ProcessingChannel *)j->stream->priv;
+                   uint32_t streamID = channel->getStreamID(channel->getStreamTypeMask());
+                   for (uint32_t k = 0; k < p_cam_frame_drop->cam_stream_ID.num_streams; k++) {
+                       if (streamID == p_cam_frame_drop->cam_stream_ID.streamID[k]) {
+                           // Send Error notify to frameworks with CAMERA3_MSG_ERROR_BUFFER
+                           LOGE("Start of reporting error frame#=%u, streamID=%u",
+                                    i->frame_number, streamID);
+                           notify_msg.type = CAMERA3_MSG_ERROR;
+                           notify_msg.message.error.frame_number = i->frame_number;
+                           notify_msg.message.error.error_code = CAMERA3_MSG_ERROR_BUFFER ;
+                           notify_msg.message.error.error_stream = j->stream;
+                           mCallbackOps->notify(mCallbackOps, &notify_msg);
+                           LOGE("End of reporting error frame#=%u, streamID=%u",
+                                   i->frame_number, streamID);
+                           PendingFrameDropInfo PendingFrameDrop;
+                           PendingFrameDrop.frame_number=i->frame_number;
+                           PendingFrameDrop.stream_ID = streamID;
+                           // Add the Frame drop info to mPendingFrameDropList
+                           mPendingFrameDropList.push_back(PendingFrameDrop);
+                      }
                    }
-                }
+               } else {
+                   LOGE("JPEG buffer dropped for frame number %d",
+                            i->frame_number);
+               }
             }
         }
 
@@ -3164,14 +2977,13 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
                 i++;
                 continue;
             } else {
-
-                mPendingLiveRequest--;
-
-                CameraMetadata dummyMetadata;
-                dummyMetadata.update(ANDROID_REQUEST_ID, &(i->request_id), 1);
-                result.result = dummyMetadata.release();
-
-                notifyError(i->frame_number, CAMERA3_MSG_ERROR_RESULT);
+                LOGE("Fatal: Missing metadata buffer for frame number %d", i->frame_number);
+                if (free_and_bufdone_meta_buf) {
+                    mMetadataChannel->bufDone(metadata_buf);
+                    free(metadata_buf);
+                }
+                mState = ERROR;
+                goto done_metadata;
             }
         } else {
             mPendingLiveRequest--;
@@ -3212,8 +3024,7 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
 
             result.result = translateFromHalMetadata(metadata,
                     i->timestamp, i->request_id, i->jpegMetadata, i->pipeline_depth,
-                    i->capture_intent, internalPproc, i->fwkCacMode,
-                    firstMetadataInBatch);
+                    i->capture_intent, internalPproc, i->fwkCacMode);
 
             saveExifParams(metadata);
 
@@ -3279,7 +3090,6 @@ void QCamera3HardwareInterface::handleMetadataWithLock(
                                 break;
                             }
                         }
-                        j->buffer->status |= mPendingBuffersMap.getBufErrStatus(j->buffer->buffer);
                         mPendingBuffersMap.removeBuf(j->buffer->buffer);
                         result_buffers[result_buffers_idx++] = *(j->buffer);
                         free(j->buffer);
@@ -3489,7 +3299,6 @@ void QCamera3HardwareInterface::handleBufferWithLock(
                 break;
             }
         }
-        buffer->status |= mPendingBuffersMap.getBufErrStatus(buffer->buffer);
         result.output_buffers = buffer;
         LOGH("result frame_number = %d, buffer = %p",
                  frame_number, buffer->buffer);
@@ -3525,22 +3334,41 @@ void QCamera3HardwareInterface::handleBufferWithLock(
                    LOGE("input buffer sync wait failed %d", rc);
                }
             }
-            buffer->status |= mPendingBuffersMap.getBufErrStatus(buffer->buffer);
             mPendingBuffersMap.removeBuf(buffer->buffer);
 
-            camera3_capture_result result;
-            memset(&result, 0, sizeof(camera3_capture_result));
-            result.frame_number = frame_number;
-            result.result = i->settings;
-            result.input_buffer = i->input_buffer;
-            result.num_output_buffers = 1;
-            result.output_buffers = buffer;
-            result.partial_result = PARTIAL_RESULT_COUNT;
+            bool notifyNow = true;
+            for (pendingRequestIterator j = mPendingRequestsList.begin();
+                    j != mPendingRequestsList.end(); j++) {
+                if (j->frame_number < frame_number) {
+                    notifyNow = false;
+                    break;
+                }
+            }
 
-            mCallbackOps->notify(mCallbackOps, &notify_msg);
-            mCallbackOps->process_capture_result(mCallbackOps, &result);
-            LOGD("Notify reprocess now %d!", frame_number);
-            i = erasePendingRequest(i);
+            if (notifyNow) {
+                camera3_capture_result result;
+                memset(&result, 0, sizeof(camera3_capture_result));
+                result.frame_number = frame_number;
+                result.result = i->settings;
+                result.input_buffer = i->input_buffer;
+                result.num_output_buffers = 1;
+                result.output_buffers = buffer;
+                result.partial_result = PARTIAL_RESULT_COUNT;
+
+                mCallbackOps->notify(mCallbackOps, &notify_msg);
+                mCallbackOps->process_capture_result(mCallbackOps, &result);
+                LOGD("Notify reprocess now %d!", frame_number);
+                i = erasePendingRequest(i);
+            } else {
+                // Cache reprocess result for later
+                PendingReprocessResult pendingResult;
+                memset(&pendingResult, 0, sizeof(PendingReprocessResult));
+                pendingResult.notify_msg = notify_msg;
+                pendingResult.buffer = *buffer;
+                pendingResult.frame_number = frame_number;
+                mPendingReprocessResultList.push_back(pendingResult);
+                LOGD("Cache reprocess result %d!", frame_number);
+            }
         } else {
             for (List<RequestedBufferInfo>::iterator j = i->buffers.begin();
                 j != i->buffers.end(); j++) {
@@ -3596,6 +3424,8 @@ int QCamera3HardwareInterface::processCaptureRequest(
     int rc = NO_ERROR;
     int32_t request_id;
     CameraMetadata meta;
+    uint32_t minInFlightRequests = MIN_INFLIGHT_REQUESTS;
+    uint32_t maxInFlightRequests = MAX_INFLIGHT_REQUESTS;
     bool isVidBufRequested = false;
     camera3_stream_buffer_t *pInputBuffer = NULL;
 
@@ -3644,10 +3474,8 @@ int QCamera3HardwareInterface::processCaptureRequest(
             clear_metadata_buffer(mParameters);
             ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
                     CAM_INTF_PARM_HAL_VERSION, hal_version);
-            g0245d_mirror_hal_version(mParameters, hal_version);
             ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
                     CAM_INTF_META_STREAM_INFO, stream_config_info);
-            g0245d_mirror_stream_info(mParameters, stream_config_info);
             rc = mCameraHandle->ops->set_parms(mCameraHandle->camera_handle,
                     mParameters);
             if (rc < 0) {
@@ -3670,7 +3498,6 @@ int QCamera3HardwareInterface::processCaptureRequest(
             mCaptureIntent = captureIntent;
             clear_metadata_buffer(mParameters);
             ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_PARM_HAL_VERSION, hal_version);
-            g0245d_mirror_hal_version(mParameters, hal_version);
             ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_CAPTURE_INTENT, captureIntent);
         }
 
@@ -3704,15 +3531,8 @@ int QCamera3HardwareInterface::processCaptureRequest(
             }
         }
 
-        /* G0245D: the stock daemon also needs the HAL version in this batch;
-         * otherwise sensor_pick_get_method_by_hal() logs HAL version 0. */
-        int32_t hal_version = CAM_HAL_V3;
-        ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
-                CAM_INTF_PARM_HAL_VERSION, hal_version);
-        g0245d_mirror_hal_version(mParameters, hal_version);
         ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
                 CAM_INTF_META_STREAM_INFO, mStreamConfigInfo);
-        g0245d_mirror_stream_info(mParameters, mStreamConfigInfo);
 
         int32_t tintless_value = 1;
         ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
@@ -3728,47 +3548,14 @@ int QCamera3HardwareInterface::processCaptureRequest(
                 LOGE("Failed to disable CDS for HFR mode");
 
         }
-
-        if (m_debug_avtimer || meta.exists(QCAMERA3_USE_AV_TIMER)) {
-            uint8_t* use_av_timer = NULL;
-
-            if (m_debug_avtimer){
-                use_av_timer = &m_debug_avtimer;
-            }
-            else{
-                use_av_timer =
-                    meta.find(QCAMERA3_USE_AV_TIMER).data.u8;
-            }
-
-            if (ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_USE_AV_TIMER, *use_av_timer)) {
-                rc = BAD_VALUE;
-            } else {
-                mUseAVTimer = *use_av_timer;
-            }
-        }
-
         setMobicat();
 
         /* Set fps and hfr mode while sending meta stream info so that sensor
          * can configure appropriate streaming mode */
         mHFRVideoFps = DEFAULT_VIDEO_FPS;
-        mMinInFlightRequests = MIN_INFLIGHT_REQUESTS;
-        mMaxInFlightRequests = MAX_INFLIGHT_REQUESTS;
         if (meta.exists(ANDROID_CONTROL_AE_TARGET_FPS_RANGE)) {
             rc = setHalFpsRange(meta, mParameters);
-            if (rc == NO_ERROR) {
-                int32_t max_fps =
-                    (int32_t) meta.find(ANDROID_CONTROL_AE_TARGET_FPS_RANGE).data.i32[1];
-                if (max_fps == 60) {
-                    mMinInFlightRequests = MIN_INFLIGHT_60FPS_REQUESTS;
-                }
-                /* For HFR, more buffers are dequeued upfront to improve the performance */
-                if (mBatchSize) {
-                    mMinInFlightRequests = MIN_INFLIGHT_HFR_REQUESTS;
-                    mMaxInFlightRequests = MAX_INFLIGHT_HFR_REQUESTS;
-                }
-            }
-            else {
+            if (rc != NO_ERROR) {
                 LOGE("setHalFpsRange failed");
             }
         }
@@ -3779,8 +3566,6 @@ int QCamera3HardwareInterface::processCaptureRequest(
                 LOGE("extractSceneMode failed");
             }
         }
-        memset(&mBatchedStreamsArray, 0, sizeof(cam_stream_ID_t));
-
 
         //TODO: validate the arguments, HSV scenemode should have only the
         //advertised fps ranges
@@ -3797,7 +3582,6 @@ int QCamera3HardwareInterface::processCaptureRequest(
                     mStreamConfigInfo.postprocess_mask[i],
                     mStreamConfigInfo.format[i]);
         }
-
         rc = mCameraHandle->ops->set_parms(mCameraHandle->camera_handle,
                     mParameters);
         if (rc < 0) {
@@ -3901,6 +3685,7 @@ int QCamera3HardwareInterface::processCaptureRequest(
             goto error_exit;
         }
 
+/*
         //update settings from app here
         if (meta.exists(QCAMERA3_DUALCAM_LINK_ENABLE)) {
             mIsDeviceLinked = meta.find(QCAMERA3_DUALCAM_LINK_ENABLE).data.u8[0];
@@ -3918,7 +3703,6 @@ int QCamera3HardwareInterface::processCaptureRequest(
                 (mLinkedCameraId != mCameraId) ) {
                 LOGE("Dualcam: mLinkedCameraId %d is invalid, current cam id = %d",
                     mLinkedCameraId, mCameraId);
-                pthread_mutex_unlock(&mMutex);
                 goto error_exit;
             }
         }
@@ -3936,7 +3720,6 @@ int QCamera3HardwareInterface::processCaptureRequest(
             if (sessionId[mLinkedCameraId] == 0xDEADBEEF) {
                 LOGE("Dualcam: Invalid Session Id ");
                 pthread_mutex_unlock(&gCamLock);
-                pthread_mutex_unlock(&mMutex);
                 goto error_exit;
             }
 
@@ -3956,10 +3739,10 @@ int QCamera3HardwareInterface::processCaptureRequest(
                     mCameraHandle->camera_handle, m_pRelCamSyncBuf);
             if (rc < 0) {
                 LOGE("Dualcam: link failed");
-                pthread_mutex_unlock(&mMutex);
                 goto error_exit;
             }
         }
+*/
 
         //Then start them.
         LOGH("Start META Channel");
@@ -4056,7 +3839,7 @@ no_error:
     }
 
     uint32_t frameNumber = request->frame_number;
-    cam_stream_ID_t streamsArray;
+    cam_stream_ID_t streamID;
 
     if (mFlushPerf) {
         //we cannot accept any requests during flush
@@ -4084,17 +3867,12 @@ no_error:
                                     request->input_buffer,
                                     frameNumber);
     // Acquire all request buffers first
-    streamsArray.num_streams = 0;
+    streamID.num_streams = 0;
     int blob_request = 0;
     uint32_t snapshotStreamId = 0;
     for (size_t i = 0; i < request->num_output_buffers; i++) {
         const camera3_stream_buffer_t& output = request->output_buffers[i];
         QCamera3Channel *channel = (QCamera3Channel *)output.stream->priv;
-
-        if (channel == NULL) {
-            ALOGE("%s: invalid channel pointer for stream", __func__);
-            continue;
-        }
 
         if (output.stream->format == HAL_PIXEL_FORMAT_BLOB) {
             //Call function to store local copy of jpeg data for encode params.
@@ -4112,8 +3890,9 @@ no_error:
            }
         }
 
-        streamsArray.stream_request[streamsArray.num_streams++].streamID =
+        streamID.streamID[streamID.num_streams] =
             channel->getStreamID(channel->getStreamTypeMask());
+        streamID.num_streams++;
 
         if ((1U << CAM_STREAM_TYPE_VIDEO) == channel->getStreamTypeMask()) {
             isVidBufRequested = true;
@@ -4125,9 +3904,9 @@ no_error:
     }
     if (blob_request && mRawDumpChannel) {
         LOGD("Trigger Raw based on blob request if Raw dump is enabled");
-        streamsArray.stream_request[streamsArray.num_streams].streamID =
+        streamID.streamID[streamID.num_streams] =
             mRawDumpChannel->getStreamID(mRawDumpChannel->getStreamTypeMask());
-        streamsArray.stream_request[streamsArray.num_streams++].buf_index = CAM_FREERUN_IDX;
+        streamID.num_streams++;
     }
 
     if(request->input_buffer == NULL) {
@@ -4141,7 +3920,7 @@ no_error:
         if (!mBatchSize ||
            (mBatchSize && !isVidBufRequested) ||
            (mBatchSize && isVidBufRequested && !mToBeQueuedVidBufs)) {
-            rc = setFrameParameters(request, streamsArray, blob_request, snapshotStreamId);
+            rc = setFrameParameters(request, streamID, blob_request, snapshotStreamId);
             if (rc < 0) {
                 LOGE("fail to set frame parameters");
                 pthread_mutex_unlock(&mMutex);
@@ -4161,7 +3940,6 @@ no_error:
             if(ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
                 CAM_INTF_META_FRAME_NUMBER, request->frame_number)) {
                 LOGE("Failed to set the frame number in the parameters");
-                pthread_mutex_unlock(&mMutex);
                 return BAD_VALUE;
             }
         }
@@ -4264,14 +4042,12 @@ no_error:
     latestRequest = mPendingRequestsList.insert(
             mPendingRequestsList.end(), pendingRequest);
     if(mFlush) {
-        LOGI("mFlush is true");
         pthread_mutex_unlock(&mMutex);
         return NO_ERROR;
     }
 
-    int indexUsed;
     // Notify metadata channel we receive a request
-    mMetadataChannel->request(NULL, frameNumber, indexUsed);
+    mMetadataChannel->request(NULL, frameNumber);
 
     if(request->input_buffer != NULL){
         LOGD("Input request, frame_number %d", frameNumber);
@@ -4300,7 +4076,7 @@ no_error:
                       output.buffer, request->input_buffer, frameNumber);
             if(request->input_buffer != NULL){
                 rc = channel->request(output.buffer, frameNumber,
-                        pInputBuffer, &mReprocMeta, indexUsed);
+                        pInputBuffer, &mReprocMeta);
                 if (rc < 0) {
                     LOGE("Fail to request on picture channel");
                     pthread_mutex_unlock(&mMutex);
@@ -4311,64 +4087,41 @@ no_error:
                          output.buffer, frameNumber);
                 if (!request->settings) {
                     rc = channel->request(output.buffer, frameNumber,
-                            NULL, mPrevParameters, indexUsed);
+                            NULL, mPrevParameters);
                 } else {
                     rc = channel->request(output.buffer, frameNumber,
-                            NULL, mParameters, indexUsed);
+                            NULL, mParameters);
                 }
                 if (rc < 0) {
                     LOGE("Fail to request on picture channel");
                     pthread_mutex_unlock(&mMutex);
                     return rc;
                 }
-
-                uint32_t streamId = channel->getStreamID(channel->getStreamTypeMask());
-                uint32_t j = 0;
-                for (j = 0; j < streamsArray.num_streams; j++) {
-                    if (streamsArray.stream_request[j].streamID == streamId) {
-                      if (mOpMode == CAMERA3_STREAM_CONFIGURATION_CONSTRAINED_HIGH_SPEED_MODE)
-                          streamsArray.stream_request[j].buf_index = CAM_FREERUN_IDX;
-                      else
-                          streamsArray.stream_request[j].buf_index = indexUsed;
-                        break;
-                    }
-                }
-                if (j == streamsArray.num_streams) {
-                    LOGE("Did not find matching stream to update index");
-                    assert(0);
-                }
-
                 pendingBufferIter->need_metadata = true;
                 streams_need_metadata++;
             }
         } else if (output.stream->format == HAL_PIXEL_FORMAT_YCbCr_420_888) {
             bool needMetadata = false;
+
+            if (m_perfLock.isPerfLockTimedAcquired()) {
+                if (m_perfLock.isTimerReset())
+                {
+                    m_perfLock.lock_rel_timed();
+                    m_perfLock.lock_acq_timed(BURST_REPROCESS_PERF_TIME_OUT);
+                }
+            } else {
+                m_perfLock.lock_acq_timed(BURST_REPROCESS_PERF_TIME_OUT);
+            }
+
             QCamera3YUVChannel *yuvChannel = (QCamera3YUVChannel *)channel;
             rc = yuvChannel->request(output.buffer, frameNumber,
                     pInputBuffer,
-                    (pInputBuffer ? &mReprocMeta : mParameters), needMetadata, indexUsed);
+                    (pInputBuffer ? &mReprocMeta : mParameters), needMetadata);
             if (rc < 0) {
                 LOGE("Fail to request on YUV channel");
                 pthread_mutex_unlock(&mMutex);
                 return rc;
             }
-
-            uint32_t streamId = channel->getStreamID(channel->getStreamTypeMask());
-            uint32_t j = 0;
-            for (j = 0; j < streamsArray.num_streams; j++) {
-                if (streamsArray.stream_request[j].streamID == streamId) {
-                    if (mOpMode == CAMERA3_STREAM_CONFIGURATION_CONSTRAINED_HIGH_SPEED_MODE)
-                        streamsArray.stream_request[j].buf_index = CAM_FREERUN_IDX;
-                    else
-                        streamsArray.stream_request[j].buf_index = indexUsed;
-                    break;
-                }
-            }
-            if (j == streamsArray.num_streams) {
-                LOGE("Did not find matching stream to update index");
-                assert(0);
-            }
-
             pendingBufferIter->need_metadata = needMetadata;
             if (needMetadata)
                 streams_need_metadata += 1;
@@ -4377,25 +4130,20 @@ no_error:
         } else {
             LOGD("request with buffer %p, frame_number %d",
                   output.buffer, frameNumber);
-
-            rc = channel->request(output.buffer, frameNumber, indexUsed);
-
-            uint32_t streamId = channel->getStreamID(channel->getStreamTypeMask());
-            uint32_t j = 0;
-            for (j = 0; j < streamsArray.num_streams; j++) {
-                if (streamsArray.stream_request[j].streamID == streamId) {
-                    if (mOpMode == CAMERA3_STREAM_CONFIGURATION_CONSTRAINED_HIGH_SPEED_MODE)
-                        streamsArray.stream_request[j].buf_index = CAM_FREERUN_IDX;
-                    else
-                        streamsArray.stream_request[j].buf_index = indexUsed;
-                    break;
+            /* Set perf lock for API-2 zsl */
+            if (IS_USAGE_ZSL(output.stream->usage)) {
+                if (m_perfLock.isPerfLockTimedAcquired()) {
+                    if (m_perfLock.isTimerReset())
+                    {
+                        m_perfLock.lock_rel_timed();
+                        m_perfLock.lock_acq_timed(BURST_REPROCESS_PERF_TIME_OUT);
+                    }
+                } else {
+                    m_perfLock.lock_acq_timed(BURST_REPROCESS_PERF_TIME_OUT);
                 }
             }
-            if (j == streamsArray.num_streams) {
-                LOGE("Did not find matching stream to update index");
-                assert(0);
-            }
 
+            rc = channel->request(output.buffer, frameNumber);
             if (((1U << CAM_STREAM_TYPE_VIDEO) == channel->getStreamTypeMask())
                     && mBatchSize) {
                 mToBeQueuedVidBufs++;
@@ -4421,7 +4169,7 @@ no_error:
         return -EINVAL;
     }
 
-    if (request->input_buffer == NULL) {
+    if(request->input_buffer == NULL) {
         /* Set the parameters to backend:
          * - For every request in NORMAL MODE
          * - For every request in HFR mode during preview only case
@@ -4433,33 +4181,6 @@ no_error:
             LOGD("set_parms  batchSz: %d IsVidBufReq: %d vidBufTobeQd: %d ",
                      mBatchSize, isVidBufRequested,
                     mToBeQueuedVidBufs);
-
-            if(mBatchSize && isVidBufRequested && (mToBeQueuedVidBufs == mBatchSize)) {
-                for (uint32_t k = 0; k < streamsArray.num_streams; k++) {
-                    uint32_t m = 0;
-                    for (m = 0; m < mBatchedStreamsArray.num_streams; m++) {
-                        if (streamsArray.stream_request[k].streamID ==
-                                mBatchedStreamsArray.stream_request[m].streamID)
-                            break;
-                        }
-                        if (m == mBatchedStreamsArray.num_streams) {
-                            mBatchedStreamsArray.stream_request\
-                                [mBatchedStreamsArray.num_streams].streamID =
-                                streamsArray.stream_request[k].streamID;
-                            mBatchedStreamsArray.stream_request\
-                                [mBatchedStreamsArray.num_streams].buf_index =
-                                streamsArray.stream_request[k].buf_index;
-                            mBatchedStreamsArray.num_streams = mBatchedStreamsArray.num_streams + 1;
-                        }
-                }
-                streamsArray = mBatchedStreamsArray;
-            }
-            /* Update stream id of all the requested buffers */
-            if (ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_STREAM_ID, streamsArray)) {
-                LOGE("Failed to set stream type mask in the parameters");
-                return BAD_VALUE;
-            }
-
             rc = mCameraHandle->ops->set_parms(mCameraHandle->camera_handle,
                     mParameters);
             if (rc < 0) {
@@ -4468,23 +4189,6 @@ no_error:
             /* reset to zero coz, the batch is queued */
             mToBeQueuedVidBufs = 0;
             mPendingBatchMap.add(frameNumber, mFirstFrameNumberInBatch);
-            memset(&mBatchedStreamsArray, 0, sizeof(cam_stream_ID_t));
-        } else if (mBatchSize && isVidBufRequested && (mToBeQueuedVidBufs != mBatchSize)) {
-            for (uint32_t k = 0; k < streamsArray.num_streams; k++) {
-                uint32_t m = 0;
-                for (m = 0; m < mBatchedStreamsArray.num_streams; m++) {
-                    if (streamsArray.stream_request[k].streamID ==
-                            mBatchedStreamsArray.stream_request[m].streamID)
-                        break;
-                }
-                if (m == mBatchedStreamsArray.num_streams) {
-                    mBatchedStreamsArray.stream_request[mBatchedStreamsArray.num_streams].streamID =
-                        streamsArray.stream_request[k].streamID;
-                    mBatchedStreamsArray.stream_request[mBatchedStreamsArray.num_streams].buf_index =
-                        streamsArray.stream_request[k].buf_index;
-                    mBatchedStreamsArray.num_streams = mBatchedStreamsArray.num_streams + 1;
-                }
-            }
         }
         mPendingLiveRequest++;
     }
@@ -4495,7 +4199,7 @@ no_error:
     // Added a timed condition wait
     struct timespec ts;
     uint8_t isValidTimeout = 1;
-    rc = clock_gettime(CLOCK_MONOTONIC, &ts);
+    rc = clock_gettime(CLOCK_REALTIME, &ts);
     if (rc < 0) {
       isValidTimeout = 0;
       LOGE("Error reading the real time clock!!");
@@ -4505,7 +4209,15 @@ no_error:
       ts.tv_sec += 5;
     }
     //Block on conditional variable
-    while ((mPendingLiveRequest >= mMinInFlightRequests) && !pInputBuffer &&
+    if (mBatchSize) {
+        /* For HFR, more buffers are dequeued upfront to improve the performance */
+        minInFlightRequests = MIN_INFLIGHT_HFR_REQUESTS;
+        maxInFlightRequests = MAX_INFLIGHT_HFR_REQUESTS;
+    }
+    if (m_perfLock.isPerfLockTimedAcquired() && m_perfLock.isTimerReset())
+        m_perfLock.lock_rel_timed();
+
+    while ((mPendingLiveRequest >= minInFlightRequests) && !pInputBuffer &&
             (mState != ERROR) && (mState != DEINIT)) {
         if (!isValidTimeout) {
             LOGD("Blocking on conditional wait");
@@ -4523,7 +4235,7 @@ no_error:
         LOGD("Unblocked");
         if (mWokenUpByDaemon) {
             mWokenUpByDaemon = false;
-            if (mPendingLiveRequest < mMaxInFlightRequests)
+            if (mPendingLiveRequest < maxInFlightRequests)
                 break;
         }
     }
@@ -4742,7 +4454,7 @@ int QCamera3HardwareInterface::flushPerf()
     }
 
     /* wait on a signal that buffers were received */
-    rc = clock_gettime(CLOCK_MONOTONIC, &timeout);
+    rc = clock_gettime(CLOCK_REALTIME, &timeout);
     if (rc < 0) {
         LOGE("Error reading the real time clock, cannot use timed wait");
     } else {
@@ -4879,8 +4591,7 @@ void QCamera3HardwareInterface::captureResultCb(mm_camera_super_buf_t *metadata_
             hdrPlusPerfLock(metadata_buf);
             pthread_mutex_lock(&mMutex);
             handleMetadataWithLock(metadata_buf,
-                    true /* free_and_bufdone_meta_buf */,
-                    false /* first frame of batch metadata */ );
+                    true /* free_and_bufdone_meta_buf */);
             pthread_mutex_unlock(&mMutex);
         }
     } else if (isInputBuffer) {
@@ -5050,18 +4761,10 @@ QCamera3HardwareInterface::translateFromHalMetadata(
                                  uint8_t pipeline_depth,
                                  uint8_t capture_intent,
                                  bool pprocDone,
-                                 uint8_t fwk_cacMode,
-                                 bool firstMetadataInBatch)
+                                 uint8_t fwk_cacMode)
 {
     CameraMetadata camMetadata;
     camera_metadata_t *resultMetadata;
-
-    if (mBatchSize && !firstMetadataInBatch) {
-        /* In batch mode, use cached metadata from the first metadata
-            in the batch */
-        camMetadata.clear();
-        camMetadata = mCachedMetadata;
-    }
 
     if (jpegMetadata.entryCount())
         camMetadata.append(jpegMetadata);
@@ -5070,12 +4773,6 @@ QCamera3HardwareInterface::translateFromHalMetadata(
     camMetadata.update(ANDROID_REQUEST_ID, &request_id, 1);
     camMetadata.update(ANDROID_REQUEST_PIPELINE_DEPTH, &pipeline_depth, 1);
     camMetadata.update(ANDROID_CONTROL_CAPTURE_INTENT, &capture_intent, 1);
-
-    if (mBatchSize && !firstMetadataInBatch) {
-        /* In batch mode, use cached metadata instead of parsing metadata buffer again */
-        resultMetadata = camMetadata.release();
-        return resultMetadata;
-    }
 
     IF_META_AVAILABLE(uint32_t, frame_number, CAM_INTF_META_FRAME_NUMBER, metadata) {
         int64_t fwk_frame_number = *frame_number;
@@ -5223,24 +4920,19 @@ QCamera3HardwareInterface::translateFromHalMetadata(
           blackLevelAppliedPattern->cam_black_level[2],
           blackLevelAppliedPattern->cam_black_level[3]);
         camMetadata.update(QCAMERA3_SENSOR_DYNAMIC_BLACK_LEVEL_PATTERN, fwk_blackLevelInd, 4);
-
-#ifndef USE_HAL_3_3
-        // Update the ANDROID_SENSOR_DYNAMIC_BLACK_LEVEL
-        // Need convert the internal 16 bit depth to sensor 10 bit sensor raw
-        // depth space.
-        fwk_blackLevelInd[0] /= 64.0;
-        fwk_blackLevelInd[1] /= 64.0;
-        fwk_blackLevelInd[2] /= 64.0;
-        fwk_blackLevelInd[3] /= 64.0;
-        camMetadata.update(ANDROID_SENSOR_DYNAMIC_BLACK_LEVEL, fwk_blackLevelInd, 4);
-#endif
+        camMetadata.update(NEXUS_EXPERIMENTAL_2015_SENSOR_DYNAMIC_BLACK_LEVEL, fwk_blackLevelInd, 4);
     }
 
-#ifndef USE_HAL_3_3
-    // Fixed whitelevel is used by ISP/Sensor
-    camMetadata.update(ANDROID_SENSOR_DYNAMIC_WHITE_LEVEL,
-            &gCamCapability[mCameraId]->white_level, 1);
-#endif
+
+    if (gCamCapability[mCameraId]->optical_black_region_count != 0 &&
+        gCamCapability[mCameraId]->optical_black_region_count <= MAX_OPTICAL_BLACK_REGIONS) {
+        int32_t opticalBlackRegions[MAX_OPTICAL_BLACK_REGIONS * 4];
+        for (size_t i = 0; i < gCamCapability[mCameraId]->optical_black_region_count * 4; i++) {
+            opticalBlackRegions[i] = gCamCapability[mCameraId]->optical_black_regions[i];
+        }
+        camMetadata.update(NEXUS_EXPERIMENTAL_2015_SENSOR_INFO_OPTICALLY_SHIELDED_REGIONS,
+                opticalBlackRegions, gCamCapability[mCameraId]->optical_black_region_count * 4);
+    }
 
     IF_META_AVAILABLE(cam_crop_region_t, hScalerCropRegion,
             CAM_INTF_META_SCALER_CROP_REGION, metadata) {
@@ -5293,13 +4985,6 @@ QCamera3HardwareInterface::translateFromHalMetadata(
         camMetadata.update(ANDROID_SENSOR_NOISE_PROFILE, noise_profile,
                 (size_t) (2 * gCamCapability[mCameraId]->num_color_channels));
     }
-
-#ifndef USE_HAL_3_3
-    IF_META_AVAILABLE(int32_t, ispSensitivity, CAM_INTF_META_ISP_SENSITIVITY, metadata) {
-        int32_t fwk_ispSensitivity = (int32_t) *ispSensitivity;
-        camMetadata.update(ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST, &fwk_ispSensitivity, 1);
-    }
-#endif
 
     IF_META_AVAILABLE(uint32_t, shadingMode, CAM_INTF_META_SHADING_MODE, metadata) {
         uint8_t fwk_shadingMode = (uint8_t) *shadingMode;
@@ -5438,7 +5123,7 @@ QCamera3HardwareInterface::translateFromHalMetadata(
     IF_META_AVAILABLE(cam_color_correct_gains_t, colorCorrectionGains,
             CAM_INTF_META_COLOR_CORRECT_GAINS, metadata) {
         camMetadata.update(ANDROID_COLOR_CORRECTION_GAINS, colorCorrectionGains->gains,
-                CC_GAIN_MAX);
+                CC_GAINS_COUNT);
     }
 
     IF_META_AVAILABLE(cam_color_correct_matrix_t, colorCorrectionMatrix,
@@ -5564,11 +5249,6 @@ QCamera3HardwareInterface::translateFromHalMetadata(
         camMetadata.update(QCAMERA3_PRIVATEDATA_REPROCESS,
                 privateData,
                 MAX_METADATA_PRIVATE_PAYLOAD_SIZE_IN_BYTES / sizeof(int32_t));
-    }
-
-    IF_META_AVAILABLE(int32_t, meteringMode, CAM_INTF_PARM_AEC_ALGO_TYPE, metadata) {
-        camMetadata.update(QCAMERA3_EXPOSURE_METER,
-                meteringMode, 1);
     }
 
     if (metadata->is_tuning_params_valid) {
@@ -5881,50 +5561,38 @@ QCamera3HardwareInterface::translateFromHalMetadata(
         }
     }
 
-    // Reprocess and DDM debug data through vendor tag
-    cam_reprocess_info_t repro_info;
-    memset(&repro_info, 0, sizeof(cam_reprocess_info_t));
+    // DDM debug data through vendor tag
+    cam_ddm_info_t ddm_info;
+    memset(&ddm_info, 0, sizeof(cam_ddm_info_t));
     IF_META_AVAILABLE(cam_stream_crop_info_t, sensorCropInfo,
-            CAM_INTF_META_SNAP_CROP_INFO_SENSOR, metadata) {
-        memcpy(&(repro_info.sensor_crop_info), sensorCropInfo, sizeof(cam_stream_crop_info_t));
+        CAM_INTF_META_SNAP_CROP_INFO_SENSOR, metadata) {
+        memcpy(&(ddm_info.sensor_crop_info), sensorCropInfo, sizeof(cam_stream_crop_info_t));
     }
     IF_META_AVAILABLE(cam_stream_crop_info_t, camifCropInfo,
-            CAM_INTF_META_SNAP_CROP_INFO_CAMIF, metadata) {
-        memcpy(&(repro_info.camif_crop_info), camifCropInfo, sizeof(cam_stream_crop_info_t));
+        CAM_INTF_META_SNAP_CROP_INFO_CAMIF, metadata) {
+        memcpy(&(ddm_info.camif_crop_info), camifCropInfo, sizeof(cam_stream_crop_info_t));
     }
     IF_META_AVAILABLE(cam_stream_crop_info_t, ispCropInfo,
-            CAM_INTF_META_SNAP_CROP_INFO_ISP, metadata) {
-        memcpy(&(repro_info.isp_crop_info), ispCropInfo, sizeof(cam_stream_crop_info_t));
+        CAM_INTF_META_SNAP_CROP_INFO_ISP, metadata) {
+        memcpy(&(ddm_info.isp_crop_info), ispCropInfo, sizeof(cam_stream_crop_info_t));
     }
     IF_META_AVAILABLE(cam_stream_crop_info_t, cppCropInfo,
-            CAM_INTF_META_SNAP_CROP_INFO_CPP, metadata) {
-        memcpy(&(repro_info.cpp_crop_info), cppCropInfo, sizeof(cam_stream_crop_info_t));
+        CAM_INTF_META_SNAP_CROP_INFO_CPP, metadata) {
+        memcpy(&(ddm_info.cpp_crop_info), cppCropInfo, sizeof(cam_stream_crop_info_t));
     }
     IF_META_AVAILABLE(cam_focal_length_ratio_t, ratio,
-            CAM_INTF_META_AF_FOCAL_LENGTH_RATIO, metadata) {
-        memcpy(&(repro_info.af_focal_length_ratio), ratio, sizeof(cam_focal_length_ratio_t));
+        CAM_INTF_META_AF_FOCAL_LENGTH_RATIO, metadata) {
+        memcpy(&(ddm_info.af_focal_length_ratio), ratio, sizeof(cam_focal_length_ratio_t));
     }
     IF_META_AVAILABLE(int32_t, flip, CAM_INTF_PARM_FLIP, metadata) {
-        memcpy(&(repro_info.pipeline_flip), flip, sizeof(int32_t));
+        memcpy(&(ddm_info.pipeline_flip), flip, sizeof(int32_t));
     }
     IF_META_AVAILABLE(cam_rotation_info_t, rotationInfo,
-            CAM_INTF_PARM_ROTATION, metadata) {
-        memcpy(&(repro_info.rotation_info), rotationInfo, sizeof(cam_rotation_info_t));
+        CAM_INTF_PARM_ROTATION, metadata) {
+        memcpy(&(ddm_info.rotation_info), rotationInfo, sizeof(cam_rotation_info_t));
     }
-    IF_META_AVAILABLE(cam_area_t, afRoi, CAM_INTF_META_AF_ROI, metadata) {
-        memcpy(&(repro_info.af_roi), afRoi, sizeof(cam_area_t));
-    }
-    IF_META_AVAILABLE(cam_dyn_img_data_t, dynMask, CAM_INTF_META_IMG_DYN_FEAT, metadata) {
-        memcpy(&(repro_info.dyn_mask), dynMask, sizeof(cam_dyn_img_data_t));
-    }
-    camMetadata.update(QCAMERA3_HAL_PRIVATEDATA_REPROCESS_DATA_BLOB,
-        (uint8_t *)&repro_info, sizeof(cam_reprocess_info_t));
-
-    /* In batch mode, cache the first metadata in the batch */
-    if (mBatchSize && firstMetadataInBatch) {
-        mCachedMetadata.clear();
-        mCachedMetadata = camMetadata;
-    }
+    camMetadata.update(QCAMERA3_HAL_PRIVATEDATA_DDM_DATA_BLOB,
+        (uint8_t *)&ddm_info, sizeof(cam_ddm_info_t));
 
     resultMetadata = camMetadata.release();
     return resultMetadata;
@@ -6347,7 +6015,7 @@ void QCamera3HardwareInterface::extractJpegMetadata(
         if (frame_settings.exists(ANDROID_JPEG_ORIENTATION)) {
             int32_t orientation =
                   frame_settings.find(ANDROID_JPEG_ORIENTATION).data.i32[0];
-            if ((!needJpegExifRotation()) && ((orientation == 90) || (orientation == 270))) {
+            if ((orientation == 90) || (orientation == 270)) {
                //swap thumbnail dimensions for rotations 90 and 270 in jpeg metadata.
                int32_t temp;
                temp = thumbnail_size[0];
@@ -6494,182 +6162,6 @@ void QCamera3HardwareInterface::convertLandmarks(
 }
 
 #define DATA_PTR(MEM_OBJ,INDEX) MEM_OBJ->getPtr( INDEX )
-
-/* ==========================================================================
- * G0245D capability fixup
- *
- * The stock mm-qcamera-daemon this port relies on was built from the
- * Android 6.0 (CM13) era camera stack.  It writes a 12496-byte
- * cam_capability_t blob with that generation's field layout, and -- being a
- * HAL1-era capability filler -- it never populates any of the resolution
- * tables (picture/preview/video sizes, pixel/active array, white level ...).
- *
- * This HAL, however, is compiled against the LineageOS 18.1 20764-byte
- * cam_capability_t, so every field read is misaligned and all size tables are
- * empty.  Result: static metadata advertises
- * availableProcessedSizes=int32[0], pixelArraySize=[0 0], fps ranges=[],
- * and the Camera2 app crashes in StreamConfiguration construction.
- *
- * Patch the LOS-layout capability in place right after the daemon query,
- * using values taken from the stock sensor blobs (imx258 4208x3120,
- * ov8856_cmb199 2592x1944) and media_profiles_V1_0.xml.  Only fields that
- * the daemon either misplaces or never writes are touched; the rest of the
- * capability blob is left exactly as the daemon produced it.
- * ========================================================================== */
-#define G0245D_ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
-
-static void g0245d_fixup_capability(cam_capability_t *cap, uint32_t cameraId)
-{
-    static const cam_fps_range_t kFpsRanges[] = {
-        {15.0f, 15.0f, 15.0f, 15.0f},
-        {20.0f, 20.0f, 20.0f, 20.0f},
-        {24.0f, 24.0f, 24.0f, 24.0f},
-        {30.0f, 30.0f, 30.0f, 30.0f},
-    };
-    /* imx258 (rear, 13MP) -- max 4208x3120 from sensor blob @0x320c */
-    static const cam_dimension_t kRearPicSizes[] = {
-        {4208, 3120}, {3840, 2160}, {3264, 2448}, {2592, 1944},
-        {2048, 1536}, {1920, 1080}, {1280, 720},  {640, 480},
-    };
-    static const cam_dimension_t kRearPreviewSizes[] = {
-        {1920, 1080}, {1280, 720}, {960, 540}, {640, 480}, {320, 240},
-    };
-    static const cam_dimension_t kRearVideoSizes[] = {
-        {3840, 2160}, {1920, 1080}, {1280, 720}, {640, 480},
-    };
-    /* ov8856_cmb199 (front, 5MP) -- max 2592x1944 from sensor blob @0x320c */
-    static const cam_dimension_t kFrontPicSizes[] = {
-        {2592, 1944}, {1920, 1080}, {1280, 720}, {640, 480},
-    };
-    static const cam_dimension_t kFrontPreviewSizes[] = {
-        {1280, 720}, {960, 540}, {640, 480}, {320, 240},
-    };
-    static const cam_dimension_t kFrontVideoSizes[] = {
-        {1920, 1080}, {1280, 720}, {640, 480},
-    };
-
-    const bool rear = (cameraId == 0);
-    const cam_dimension_t *pic = rear ? kRearPicSizes : kFrontPicSizes;
-    const size_t picN = rear ? G0245D_ARRAY_SIZE(kRearPicSizes) : G0245D_ARRAY_SIZE(kFrontPicSizes);
-    const cam_dimension_t *prev = rear ? kRearPreviewSizes : kFrontPreviewSizes;
-    const size_t prevN = rear ? G0245D_ARRAY_SIZE(kRearPreviewSizes) : G0245D_ARRAY_SIZE(kFrontPreviewSizes);
-    const cam_dimension_t *vid = rear ? kRearVideoSizes : kFrontVideoSizes;
-    const size_t vidN = rear ? G0245D_ARRAY_SIZE(kRearVideoSizes) : G0245D_ARRAY_SIZE(kFrontVideoSizes);
-
-    /* fps ranges: values read back from the stock capability blob @508 */
-    cap->fps_ranges_tbl_cnt = G0245D_ARRAY_SIZE(kFpsRanges);
-    memcpy(cap->fps_ranges_tbl, kFpsRanges, sizeof(kFpsRanges));
-
-    /* resolution tables that the stock daemon never fills */
-    cap->picture_sizes_tbl_cnt = picN;
-    memcpy(cap->picture_sizes_tbl, pic, picN * sizeof(cam_dimension_t));
-    cap->preview_sizes_tbl_cnt = prevN;
-    memcpy(cap->preview_sizes_tbl, prev, prevN * sizeof(cam_dimension_t));
-    cap->video_sizes_tbl_cnt = vidN;
-    memcpy(cap->video_sizes_tbl, vid, vidN * sizeof(cam_dimension_t));
-
-    /* one frame duration per advertised picture size (30 fps baseline) */
-    for (size_t i = 0; i < picN; i++)
-        cap->picture_min_duration[i] = (int64_t)33333333;
-
-    /* sensor geometry / array info */
-    cap->pixel_array_size.width  = rear ? 4224 : 2608;
-    cap->pixel_array_size.height = rear ? 3144 : 1960;
-    cap->active_array_size.left = 0;
-    cap->active_array_size.top = 0;
-    cap->active_array_size.width  = rear ? 4208 : 2592;
-    cap->active_array_size.height = rear ? 3120 : 1944;
-    cap->white_level = rear ? 1023 : 1023;
-    cap->sensor_physical_size[0] = rear ? 5.76f : 3.68f;
-    cap->sensor_physical_size[1] = rear ? 4.29f : 2.76f;
-
-    /* exposure / timing (exp range read back from stock blob @8680/@8684) */
-    cap->exposure_compensation_min = -100;
-    cap->exposure_compensation_max = 100;
-    cap->exposure_compensation_default = 0;
-    cap->exp_compensation_step.numerator = 1;
-    cap->exp_compensation_step.denominator = 3;
-    cap->max_frame_duration = (int64_t)33333333;
-    cap->exposure_time_range[0] = (int64_t)100000;
-    cap->exposure_time_range[1] = (int64_t)100000000;
-
-    /* zoom: avoid zoom_ratio_tbl_cnt==0 -> zoom_ratio_tbl[-1] OOB read */
-    cap->zoom_ratio_tbl_cnt = 1;
-    cap->zoom_ratio_tbl[0] = 100;
-
-    /* basic 3A / control modes so the mandatory Camera2 tags are non-empty */
-    cap->supported_effects_cnt = 3;
-    cap->supported_effects[0] = CAM_EFFECT_MODE_OFF;
-    cap->supported_effects[1] = CAM_EFFECT_MODE_MONO;
-    cap->supported_effects[2] = CAM_EFFECT_MODE_SEPIA;
-    cap->supported_scene_modes_cnt = 2;
-    cap->supported_scene_modes[0] = CAM_SCENE_MODE_OFF;
-    cap->supported_scene_modes[1] = CAM_SCENE_MODE_FACE_PRIORITY;
-    cap->supported_antibandings_cnt = 4;
-    cap->supported_antibandings[0] = CAM_ANTIBANDING_MODE_OFF;
-    cap->supported_antibandings[1] = CAM_ANTIBANDING_MODE_50HZ;
-    cap->supported_antibandings[2] = CAM_ANTIBANDING_MODE_60HZ;
-    cap->supported_antibandings[3] = CAM_ANTIBANDING_MODE_AUTO;
-    cap->supported_focus_modes_cnt = rear ? 4 : 2;
-    cap->supported_focus_modes[0] = CAM_FOCUS_MODE_OFF;
-    cap->supported_focus_modes[1] = CAM_FOCUS_MODE_AUTO;
-    if (rear) {
-        cap->supported_focus_modes[2] = CAM_FOCUS_MODE_MACRO;
-        cap->supported_focus_modes[3] = CAM_FOCUS_MODE_CONTINOUS_PICTURE;
-    }
-    cap->supported_white_balances_cnt = 6;
-    cap->supported_white_balances[0] = CAM_WB_MODE_OFF;
-    cap->supported_white_balances[1] = CAM_WB_MODE_AUTO;
-    cap->supported_white_balances[2] = CAM_WB_MODE_INCANDESCENT;
-    cap->supported_white_balances[3] = CAM_WB_MODE_FLUORESCENT;
-    cap->supported_white_balances[4] = CAM_WB_MODE_DAYLIGHT;
-    cap->supported_white_balances[5] = CAM_WB_MODE_CLOUDY_DAYLIGHT;
-    cap->supported_ae_modes_cnt = 2;
-    cap->supported_ae_modes[0] = CAM_AE_MODE_OFF;
-    cap->supported_ae_modes[1] = CAM_AE_MODE_ON;
-    cap->flash_available = rear ? 1 : 0;
-    cap->flash_charge_duration = (int32_t)200000000; /* stock blob @11392 */
-
-    /* misc scalars consumed by metadata */
-    cap->sensor_mount_angle = rear ? 90 : 270;
-    cap->position = rear ? CAM_POSITION_BACK : CAM_POSITION_FRONT;
-    cap->sensitivity_range.min_sensitivity = 100;
-    cap->sensitivity_range.max_sensitivity = 1600;
-    cap->max_analog_sensitivity = 800;
-    cap->color_arrangement = CAM_FILTER_ARRANGEMENT_RGGB;
-    cap->num_color_channels = 3;
-    cap->focal_length = 3.5f;
-    cap->apertures_count = 1;
-    cap->apertures[0] = 2.0f;
-    cap->black_level_pattern[0] = 16;
-    cap->black_level_pattern[1] = 16;
-    cap->black_level_pattern[2] = 16;
-    cap->black_level_pattern[3] = 16;
-    cap->base_gain_factor.numerator = 1;
-    cap->base_gain_factor.denominator = 1;
-
-    /* stream-config path: max viewfinder + buffer padding (all zero from
-     * the stock daemon).  The padding MUST be non-zero: PAD_TO_SIZE(x, 0)
-     * evaluates to 0 in 32-bit arithmetic, which makes mm_stream_calc_offset
-     * produce stride=0/scanline=0 and the daemon's ISP link creation fail.
-     * These are the CAF msm8996 alignment values (64/64/4096). */
-    cap->max_viewfinder_size.width = rear ? 1920 : 1280;
-    cap->max_viewfinder_size.height = rear ? 1080 : 720;
-    cap->padding_info.width_padding = 64;
-    cap->padding_info.height_padding = 64;
-    cap->padding_info.plane_padding = 4096;
-    cap->padding_info.offset_info.offset_x = 0;
-    cap->padding_info.offset_info.offset_y = 0;
-    cap->padding_info.min_stride = 64;
-    cap->padding_info.min_scanline = 64;
-
-    ALOGE("G0245D cap fixup cam%u: pic=%zu prev=%zu vid=%zu fps=%zu "
-          "array=%dx%d/%dx%d", cameraId, picN, prevN, vidN,
-          cap->fps_ranges_tbl_cnt, cap->active_array_size.width,
-          cap->active_array_size.height, cap->pixel_array_size.width,
-          cap->pixel_array_size.height);
-}
-
 /*===========================================================================
  * FUNCTION   : initCapabilities
  *
@@ -6735,10 +6227,21 @@ int QCamera3HardwareInterface::initCapabilities(uint32_t cameraId)
     memcpy(gCamCapability[cameraId], DATA_PTR(capabilityHeap,0),
                                         sizeof(cam_capability_t));
 
-    /* G0245D: stock daemon writes a HAL1-era 12496B capability with no size
-     * tables; this HAL reads the LOS 20764B layout.  Fill the fields the
-     * daemon leaves empty/misplaced so static metadata is valid. */
-    g0245d_fixup_capability(gCamCapability[cameraId], cameraId);
+    /* Trace the capability block the daemon reported.  A zero
+     * picture_sizes_tbl_cnt makes the framework throw
+     * "At least one stream configuration for IMPLEMENTATION_DEFINED must
+     * exist" and the camera app dies on open, so keep this printable. */
+    {
+        LOGI("camera %u caps: position %d mount_angle %d active_array %dx%d "
+             "picture_sizes_tbl_cnt %u raw_dim_cnt %u hfr_tbl_cnt %u",
+             cameraId, gCamCapability[cameraId]->position,
+             gCamCapability[cameraId]->sensor_mount_angle,
+             gCamCapability[cameraId]->active_array_size.width,
+             gCamCapability[cameraId]->active_array_size.height,
+             gCamCapability[cameraId]->picture_sizes_tbl_cnt,
+             gCamCapability[cameraId]->supported_raw_dim_cnt,
+             gCamCapability[cameraId]->hfr_tbl_cnt);
+    }
 
     int index;
     for (index = 0; index < CAM_ANALYSIS_INFO_MAX; index++) {
@@ -6950,6 +6453,21 @@ cam_dimension_t QCamera3HardwareInterface::calcMaxJpegDim()
 void QCamera3HardwareInterface::addStreamConfig(Vector<int32_t> &available_stream_configs,
         int32_t scalar_format, const cam_dimension_t &dim, int32_t config_type)
 {
+    /* Never advertise an empty stream configuration.  gCamCapability's
+     * raw_dim[] / picture_sizes_tbl[] are fixed size tables with trailing
+     * zero-filled slots, and the RAW formats are advertised for every entry
+     * below supported_raw_dim_cnt.  A 0x0 entry makes the framework's
+     * MarshalQueryableStreamConfiguration throw
+     * "java.lang.IllegalArgumentException: width must be positive" while
+     * unmarshalling ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, which
+     * makes the *entire* static metadata array unreadable -- the camera app
+     * then reports "No picture sizes supported" for every format and fails to
+     * open the device at all. */
+    if (dim.width <= 0 || dim.height <= 0) {
+        LOGW("dropping empty stream config: format 0x%x %dx%d type %d",
+                scalar_format, dim.width, dim.height, config_type);
+        return;
+    }
     available_stream_configs.add(scalar_format);
     available_stream_configs.add(dim.width);
     available_stream_configs.add(dim.height);
@@ -7036,12 +6554,7 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
 
     uint8_t supportedHwLvl = limitedDevice ?
             ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED :
-#ifndef USE_HAL_3_3
-            // LEVEL_3 - This device will support level 3.
-            ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_3;
-#else
             ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_FULL;
-#endif
 
     staticInfo.update(ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL,
             &supportedHwLvl, 1);
@@ -7119,30 +6632,13 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
     staticInfo.update(ANDROID_SENSOR_BLACK_LEVEL_PATTERN,
             gCamCapability[cameraId]->black_level_pattern, BLACK_LEVEL_PATTERN_CNT);
 
-#ifndef USE_HAL_3_3
-    bool hasBlackRegions = false;
-    if (gCamCapability[cameraId]->optical_black_region_count > MAX_OPTICAL_BLACK_REGIONS) {
-        LOGW("black_region_count: %d is bounded to %d",
-            gCamCapability[cameraId]->optical_black_region_count, MAX_OPTICAL_BLACK_REGIONS);
-        gCamCapability[cameraId]->optical_black_region_count = MAX_OPTICAL_BLACK_REGIONS;
-    }
-    if (gCamCapability[cameraId]->optical_black_region_count != 0) {
-        int32_t opticalBlackRegions[MAX_OPTICAL_BLACK_REGIONS * 4];
-        for (size_t i = 0; i < gCamCapability[cameraId]->optical_black_region_count * 4; i++) {
-            opticalBlackRegions[i] = gCamCapability[cameraId]->optical_black_regions[i];
-        }
-        staticInfo.update(ANDROID_SENSOR_OPTICAL_BLACK_REGIONS,
-                opticalBlackRegions, gCamCapability[cameraId]->optical_black_region_count * 4);
-        hasBlackRegions = true;
-    }
-#endif
     staticInfo.update(ANDROID_FLASH_INFO_CHARGE_DURATION,
             &gCamCapability[cameraId]->flash_charge_duration, 1);
 
     staticInfo.update(ANDROID_TONEMAP_MAX_CURVE_POINTS,
             &gCamCapability[cameraId]->max_tone_map_curve_points, 1);
 
-    uint8_t timestampSource = TIME_SOURCE;
+    uint8_t timestampSource = ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN;
     staticInfo.update(ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE,
             &timestampSource, 1);
 
@@ -7214,10 +6710,7 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
                       availableVstabModes.array(), availableVstabModes.size());
 
     /*HAL 1 and HAL 3 common*/
-    uint32_t zoomSteps = gCamCapability[cameraId]->zoom_ratio_tbl_cnt;
-    uint32_t maxZoomStep = gCamCapability[cameraId]->zoom_ratio_tbl[zoomSteps - 1];
-    uint32_t minZoomStep = 100; //as per HAL1/API1 spec
-    float maxZoom = maxZoomStep/minZoomStep;
+    float maxZoom = 4;
     staticInfo.update(ANDROID_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM,
             &maxZoom, 1);
 
@@ -7238,10 +6731,6 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
              supportedFaceDetectMode);
 
     int32_t maxFaces = gCamCapability[cameraId]->max_num_roi;
-    /* support mode should be OFF if max number of face is 0 */
-    if (maxFaces <= 0) {
-        supportedFaceDetectMode = 0;
-    }
     Vector<uint8_t> availableFaceDetectModes;
     availableFaceDetectModes.add(ANDROID_STATISTICS_FACE_DETECT_MODE_OFF);
     if (supportedFaceDetectMode == 1) {
@@ -7340,6 +6829,10 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
     staticInfo.update(ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE, &hotPixelMapMode, 1);
 
     /* android.scaler.availableMinFrameDurations */
+    /* Must stay in sync with ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS
+     * above: a 0x0 entry here makes MarshalQueryableStreamConfigurationDuration
+     * throw "width must be positive" and invalidates the whole stream
+     * configuration map, so the same empty slots have to be skipped. */
     Vector<int64_t> available_min_durations;
     for (size_t j = 0; j < scalar_formats_count; j++) {
         switch (scalar_formats[j]) {
@@ -7348,6 +6841,9 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
         case HAL_PIXEL_FORMAT_RAW10:
             for (size_t i = 0; i < MIN(MAX_SIZES_CNT,
                     gCamCapability[cameraId]->supported_raw_dim_cnt); i++) {
+                if (gCamCapability[cameraId]->raw_dim[i].width <= 0 ||
+                        gCamCapability[cameraId]->raw_dim[i].height <= 0)
+                    continue;
                 available_min_durations.add(scalar_formats[j]);
                 available_min_durations.add(gCamCapability[cameraId]->raw_dim[i].width);
                 available_min_durations.add(gCamCapability[cameraId]->raw_dim[i].height);
@@ -7357,6 +6853,9 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
         default:
             for (size_t i = 0; i < MIN(MAX_SIZES_CNT,
                     gCamCapability[cameraId]->picture_sizes_tbl_cnt); i++) {
+                if (gCamCapability[cameraId]->picture_sizes_tbl[i].width <= 0 ||
+                        gCamCapability[cameraId]->picture_sizes_tbl[i].height <= 0)
+                    continue;
                 available_min_durations.add(scalar_formats[j]);
                 available_min_durations.add(gCamCapability[cameraId]->picture_sizes_tbl[i].width);
                 available_min_durations.add(gCamCapability[cameraId]->picture_sizes_tbl[i].height);
@@ -7606,7 +7105,6 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
     if (flashAvailable) {
         avail_ae_modes.add(ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH);
         avail_ae_modes.add(ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH);
-        avail_ae_modes.add(ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH_REDEYE);
     }
     staticInfo.update(ANDROID_CONTROL_AE_AVAILABLE_MODES,
                       avail_ae_modes.array(),
@@ -7734,17 +7232,6 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
                       &max_latency,
                       1);
 
-#ifndef USE_HAL_3_3
-    int32_t isp_sensitivity_range[2];
-    isp_sensitivity_range[0] =
-        gCamCapability[cameraId]->isp_sensitivity_range.min_sensitivity;
-    isp_sensitivity_range[1] =
-        gCamCapability[cameraId]->isp_sensitivity_range.max_sensitivity;
-    staticInfo.update(ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST_RANGE,
-                      isp_sensitivity_range,
-                      sizeof(isp_sensitivity_range) / sizeof(isp_sensitivity_range[0]));
-#endif
-
     uint8_t available_hot_pixel_modes[] = {ANDROID_HOT_PIXEL_MODE_FAST,
                                            ANDROID_HOT_PIXEL_MODE_HIGH_QUALITY};
     staticInfo.update(ANDROID_HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES,
@@ -7855,9 +7342,6 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
        ANDROID_SENSOR_FRAME_DURATION, ANDROID_HOT_PIXEL_MODE,
        ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE,
        ANDROID_SENSOR_SENSITIVITY, ANDROID_SHADING_MODE,
-#ifndef USE_HAL_3_3
-       ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST,
-#endif
        ANDROID_STATISTICS_FACE_DETECT_MODE,
        ANDROID_STATISTICS_HISTOGRAM_MODE, ANDROID_STATISTICS_SHARPNESS_MAP_MODE,
        ANDROID_STATISTICS_LENS_SHADING_MAP_MODE, ANDROID_TONEMAP_CURVE_BLUE,
@@ -7896,12 +7380,7 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
        ANDROID_STATISTICS_SHARPNESS_MAP, ANDROID_STATISTICS_SHARPNESS_MAP_MODE,
        ANDROID_STATISTICS_PREDICTED_COLOR_GAINS, ANDROID_STATISTICS_PREDICTED_COLOR_TRANSFORM,
        ANDROID_STATISTICS_SCENE_FLICKER, ANDROID_STATISTICS_FACE_RECTANGLES,
-       ANDROID_STATISTICS_FACE_SCORES,
-#ifndef USE_HAL_3_3
-       ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST,
-#endif
-       };
-
+       ANDROID_STATISTICS_FACE_SCORES};
     size_t result_keys_cnt =
             sizeof(result_keys_basic)/sizeof(result_keys_basic[0]);
 
@@ -7922,16 +7401,10 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
         available_result_keys.add(ANDROID_STATISTICS_FACE_IDS);
         available_result_keys.add(ANDROID_STATISTICS_FACE_LANDMARKS);
     }
-#ifndef USE_HAL_3_3
-    if (hasBlackRegions) {
-        available_result_keys.add(ANDROID_SENSOR_DYNAMIC_BLACK_LEVEL);
-        available_result_keys.add(ANDROID_SENSOR_DYNAMIC_WHITE_LEVEL);
-    }
-#endif
     staticInfo.update(ANDROID_REQUEST_AVAILABLE_RESULT_KEYS,
             available_result_keys.array(), available_result_keys.size());
 
-    int32_t characteristics_keys_basic[] = {ANDROID_CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
+    int32_t available_characteristics_keys[] = {ANDROID_CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
        ANDROID_CONTROL_AE_AVAILABLE_MODES, ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
        ANDROID_CONTROL_AE_COMPENSATION_RANGE, ANDROID_CONTROL_AE_COMPENSATION_STEP,
        ANDROID_CONTROL_AF_AVAILABLE_MODES, ANDROID_CONTROL_AVAILABLE_EFFECTS,
@@ -7985,24 +7458,10 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
        ANDROID_CONTROL_AWB_LOCK_AVAILABLE,
        ANDROID_STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES,
        ANDROID_SHADING_AVAILABLE_MODES,
-       ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL,
-#ifndef USE_HAL_3_3
-       ANDROID_SENSOR_OPAQUE_RAW_SIZE,
-       ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST_RANGE,
-#endif
-       };
-
-    Vector<int32_t> available_characteristics_keys;
-    available_characteristics_keys.appendArray(characteristics_keys_basic,
-            sizeof(characteristics_keys_basic)/sizeof(int32_t));
-#ifndef USE_HAL_3_3
-    if (hasBlackRegions) {
-        available_characteristics_keys.add(ANDROID_SENSOR_OPTICAL_BLACK_REGIONS);
-    }
-#endif
+       ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL };
     staticInfo.update(ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS,
-                      available_characteristics_keys.array(),
-                      available_characteristics_keys.size());
+                      available_characteristics_keys,
+                      sizeof(available_characteristics_keys)/sizeof(int32_t));
 
     /*available stall durations depend on the hw + sw and will be different for different devices */
     /*have to add for raw after implementation*/
@@ -8014,6 +7473,10 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
         if (stall_formats[j] == HAL_PIXEL_FORMAT_BLOB) {
             for (uint32_t i = 0; i < MIN(MAX_SIZES_CNT,
                     gCamCapability[cameraId]->picture_sizes_tbl_cnt); i++) {
+                /* same empty-slot rule as the two arrays above */
+                if (gCamCapability[cameraId]->picture_sizes_tbl[i].width <= 0 ||
+                        gCamCapability[cameraId]->picture_sizes_tbl[i].height <= 0)
+                    continue;
                 available_stall_durations.add(stall_formats[j]);
                 available_stall_durations.add(gCamCapability[cameraId]->picture_sizes_tbl[i].width);
                 available_stall_durations.add(gCamCapability[cameraId]->picture_sizes_tbl[i].height);
@@ -8022,6 +7485,9 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
         } else {
             for (uint32_t i = 0; i < MIN(MAX_SIZES_CNT,
                     gCamCapability[cameraId]->supported_raw_dim_cnt); i++) {
+                if (gCamCapability[cameraId]->raw_dim[i].width <= 0 ||
+                        gCamCapability[cameraId]->raw_dim[i].height <= 0)
+                    continue;
                 available_stall_durations.add(stall_formats[j]);
                 available_stall_durations.add(gCamCapability[cameraId]->raw_dim[i].width);
                 available_stall_durations.add(gCamCapability[cameraId]->raw_dim[i].height);
@@ -8083,40 +7549,6 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
             (gCamCapability[cameraId]->color_arrangement == CAM_FILTER_ARRANGEMENT_Y);
     staticInfo.update(QCAMERA3_SENSOR_IS_MONO_ONLY,
             &isMonoOnly, 1);
-
-#ifndef USE_HAL_3_3
-    Vector<int32_t> opaque_size;
-    for (size_t j = 0; j < scalar_formats_count; j++) {
-        if (scalar_formats[j] == ANDROID_SCALER_AVAILABLE_FORMATS_RAW_OPAQUE) {
-            for (size_t i = 0; i < MIN(MAX_SIZES_CNT,
-                    gCamCapability[cameraId]->supported_raw_dim_cnt); i++) {
-                cam_stream_buf_plane_info_t buf_planes;
-
-                rc = mm_stream_calc_offset_raw(fmt, &gCamCapability[cameraId]->raw_dim[i],
-                         &gCamCapability[cameraId]->padding_info, &buf_planes);
-
-                if (rc == 0) {
-                    opaque_size.add(gCamCapability[cameraId]->raw_dim[i].width);
-                    opaque_size.add(gCamCapability[cameraId]->raw_dim[i].height);
-                    opaque_size.add(buf_planes.plane_info.frame_len);
-                }else {
-                    LOGE("raw frame calculation failed!");
-                }
-            }
-        }
-    }
-
-    if ((opaque_size.size() > 0) &&
-            (opaque_size.size() % PER_CONFIGURATION_SIZE_3 == 0))
-        staticInfo.update(ANDROID_SENSOR_OPAQUE_RAW_SIZE, opaque_size.array(), opaque_size.size());
-    else
-        LOGW("Warning: ANDROID_SENSOR_OPAQUE_RAW_SIZE is using rough estimation(2 bytes/pixel)");
-#endif
-
-    int32_t sharpness_range[] = {
-            gCamCapability[cameraId]->sharpness_ctrl.min_value,
-            gCamCapability[cameraId]->sharpness_ctrl.max_value};
-    staticInfo.update(QCAMERA3_SHARPNESS_RANGE, sharpness_range, 2);
 
     gStaticMetadata[cameraId] = staticInfo.release();
     return rc;
@@ -8386,11 +7818,7 @@ int QCamera3HardwareInterface::getCamInfo(uint32_t cameraId,
 
 
     info->orientation = (int)gCamCapability[cameraId]->sensor_mount_angle;
-#ifndef USE_HAL_3_3
-    info->device_version = CAMERA_DEVICE_API_VERSION_3_4;
-#else
     info->device_version = CAMERA_DEVICE_API_VERSION_3_3;
-#endif
     info->static_camera_characteristics = gStaticMetadata[cameraId];
 
     //For now assume both cameras can operate independently.
@@ -8578,13 +8006,8 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
         tonemap_mode = ANDROID_TONEMAP_MODE_FAST;
         cacMode = ANDROID_COLOR_CORRECTION_ABERRATION_MODE_FAST;
         controlIntent = ANDROID_CONTROL_CAPTURE_INTENT_CUSTOM;
-        focusMode = ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE;
         optStabMode = ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF;
         break;
-    }
-    // Set CAC to OFF if underlying device doesn't support
-    if (gCamCapability[mCameraId]->aberration_modes_count == 0) {
-        cacMode = ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF;
     }
     settings.update(ANDROID_COLOR_CORRECTION_ABERRATION_MODE, &cacMode, 1);
     settings.update(ANDROID_CONTROL_CAPTURE_INTENT, &controlIntent, 1);
@@ -8648,10 +8071,8 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
     float default_focal_length = gCamCapability[mCameraId]->focal_length;
     settings.update(ANDROID_LENS_FOCAL_LENGTH, &default_focal_length, 1);
 
-    if (focusMode == ANDROID_CONTROL_AF_MODE_OFF) {
-        float default_focus_distance = 0;
-        settings.update(ANDROID_LENS_FOCUS_DISTANCE, &default_focus_distance, 1);
-    }
+    float default_focus_distance = 0;
+    settings.update(ANDROID_LENS_FOCUS_DISTANCE, &default_focus_distance, 1);
 
     static const uint8_t demosaicMode = ANDROID_DEMOSAIC_MODE_FAST;
     settings.update(ANDROID_DEMOSAIC_MODE, &demosaicMode, 1);
@@ -8692,11 +8113,6 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
     /* sensitivity */
     static const int32_t default_sensitivity = 100;
     settings.update(ANDROID_SENSOR_SENSITIVITY, &default_sensitivity, 1);
-#ifndef USE_HAL_3_3
-    static const int32_t default_isp_sensitivity =
-            gCamCapability[mCameraId]->isp_sensitivity_range.min_sensitivity;
-    settings.update(ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST, &default_isp_sensitivity, 1);
-#endif
 
     /*edge mode*/
     settings.update(ANDROID_EDGE_MODE, &edge_mode, 1);
@@ -8733,25 +8149,12 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
             i++) {
         float range = gCamCapability[mCameraId]->fps_ranges_tbl[i].max_fps -
             gCamCapability[mCameraId]->fps_ranges_tbl[i].min_fps;
-        if (type == CAMERA3_TEMPLATE_PREVIEW ||
-                type == CAMERA3_TEMPLATE_STILL_CAPTURE ||
-                type == CAMERA3_TEMPLATE_ZERO_SHUTTER_LAG) {
-            if (range > max_range) {
-                fps_range[0] =
-                    (int32_t)gCamCapability[mCameraId]->fps_ranges_tbl[i].min_fps;
-                fps_range[1] =
-                    (int32_t)gCamCapability[mCameraId]->fps_ranges_tbl[i].max_fps;
-                max_range = range;
-            }
-        } else {
-            if (range < 0.01 && max_fixed_fps <
-                    gCamCapability[mCameraId]->fps_ranges_tbl[i].max_fps) {
-                fps_range[0] =
-                    (int32_t)gCamCapability[mCameraId]->fps_ranges_tbl[i].min_fps;
-                fps_range[1] =
-                    (int32_t)gCamCapability[mCameraId]->fps_ranges_tbl[i].max_fps;
-                max_fixed_fps = gCamCapability[mCameraId]->fps_ranges_tbl[i].max_fps;
-            }
+        if (range > max_range) {
+            fps_range[0] =
+                (int32_t)gCamCapability[mCameraId]->fps_ranges_tbl[i].min_fps;
+            fps_range[1] =
+                (int32_t)gCamCapability[mCameraId]->fps_ranges_tbl[i].max_fps;
+            max_range = range;
         }
     }
     settings.update(ANDROID_CONTROL_AE_TARGET_FPS_RANGE, fps_range, 2);
@@ -8818,6 +8221,7 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
 
         switch (type) {
             case CAMERA3_TEMPLATE_VIDEO_RECORD:
+            case CAMERA3_TEMPLATE_VIDEO_SNAPSHOT:
                     tnr_enable = 1;
                     break;
 
@@ -8872,7 +8276,7 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
  *
  * PARAMETERS :
  *   @request   : request that needs to be serviced
- *   @streamsArray : Stream ID of all the requested streams
+ *   @streamID : Stream ID of all the requested streams
  *   @blob_request: Whether this request is a blob request or not
  *
  * RETURN     : success: NO_ERROR
@@ -8880,7 +8284,7 @@ camera_metadata_t* QCamera3HardwareInterface::translateCapabilityToMetadata(int 
  *==========================================================================*/
 int QCamera3HardwareInterface::setFrameParameters(
                     camera3_capture_request_t *request,
-                    cam_stream_ID_t streamsArray,
+                    cam_stream_ID_t streamID,
                     int blob_request,
                     uint32_t snapshotStreamId)
 {
@@ -8893,7 +8297,6 @@ int QCamera3HardwareInterface::setFrameParameters(
         LOGE("Failed to set hal version in the parameters");
         return BAD_VALUE;
     }
-    g0245d_mirror_hal_version(mParameters, hal_version);
 
     /*we need to update the frame number in the parameters*/
     if (ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_FRAME_NUMBER,
@@ -8903,7 +8306,7 @@ int QCamera3HardwareInterface::setFrameParameters(
     }
 
     /* Update stream id of all the requested buffers */
-    if (ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_STREAM_ID, streamsArray)) {
+    if (ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters, CAM_INTF_META_STREAM_ID, streamID)) {
         LOGE("Failed to set stream type mask in the parameters");
         return BAD_VALUE;
     }
@@ -9058,27 +8461,23 @@ int32_t QCamera3HardwareInterface::setReprocParameters(
         }
     }
 
-    // Add metadata which reprocess needs
-    if (frame_settings.exists(QCAMERA3_HAL_PRIVATEDATA_REPROCESS_DATA_BLOB)) {
-        cam_reprocess_info_t *repro_info =
-                (cam_reprocess_info_t *)frame_settings.find
-                (QCAMERA3_HAL_PRIVATEDATA_REPROCESS_DATA_BLOB).data.u8;
+    // Add metadata which DDM needs
+    if (frame_settings.exists(QCAMERA3_HAL_PRIVATEDATA_DDM_DATA_BLOB)) {
+        cam_ddm_info_t *ddm_info =
+                (cam_ddm_info_t *)frame_settings.find
+                (QCAMERA3_HAL_PRIVATEDATA_DDM_DATA_BLOB).data.u8;
         ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_SNAP_CROP_INFO_SENSOR,
-                repro_info->sensor_crop_info);
+                ddm_info->sensor_crop_info);
         ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_SNAP_CROP_INFO_CAMIF,
-                repro_info->camif_crop_info);
+                ddm_info->camif_crop_info);
         ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_SNAP_CROP_INFO_ISP,
-                repro_info->isp_crop_info);
+                ddm_info->isp_crop_info);
         ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_SNAP_CROP_INFO_CPP,
-                repro_info->cpp_crop_info);
+                ddm_info->cpp_crop_info);
         ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_AF_FOCAL_LENGTH_RATIO,
-                repro_info->af_focal_length_ratio);
+                ddm_info->af_focal_length_ratio);
         ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_PARM_FLIP,
-                repro_info->pipeline_flip);
-        ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_AF_ROI,
-                repro_info->af_roi);
-        ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_META_IMG_DYN_FEAT,
-                repro_info->dyn_mask);
+                ddm_info->pipeline_flip);
         /* If there is ANDROID_JPEG_ORIENTATION in frame setting,
            CAM_INTF_PARM_ROTATION metadata then has been added in
            translateToHalMetadata. HAL need to keep this new rotation
@@ -9089,58 +8488,7 @@ int32_t QCamera3HardwareInterface::setReprocParameters(
             LOGD("CAM_INTF_PARM_ROTATION metadata is added in translateToHalMetadata");
         } else {
             ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_PARM_ROTATION,
-                    repro_info->rotation_info);
-        }
-    }
-
-    /* Add additional JPEG cropping information. App add QCAMERA3_JPEG_ENCODE_CROP_RECT
-       to ask for cropping and use ROI for downscale/upscale during HW JPEG encoding.
-       roi.width and roi.height would be the final JPEG size.
-       For now, HAL only checks this for reprocess request */
-    if (frame_settings.exists(QCAMERA3_JPEG_ENCODE_CROP_ENABLE) &&
-            frame_settings.exists(QCAMERA3_JPEG_ENCODE_CROP_RECT)) {
-        uint8_t *enable =
-            frame_settings.find(QCAMERA3_JPEG_ENCODE_CROP_ENABLE).data.u8;
-        if (*enable == TRUE) {
-            int32_t *crop_data =
-                    frame_settings.find(QCAMERA3_JPEG_ENCODE_CROP_RECT).data.i32;
-            cam_stream_crop_info_t crop_meta;
-            memset(&crop_meta, 0, sizeof(cam_stream_crop_info_t));
-            crop_meta.stream_id = 0;
-            crop_meta.crop.left   = crop_data[0];
-            crop_meta.crop.top    = crop_data[1];
-            crop_meta.crop.width  = crop_data[2];
-            crop_meta.crop.height = crop_data[3];
-            // The JPEG crop roi should match cpp output size
-            IF_META_AVAILABLE(cam_stream_crop_info_t, cpp_crop,
-                    CAM_INTF_META_SNAP_CROP_INFO_CPP, reprocParam) {
-                crop_meta.roi_map.left = 0;
-                crop_meta.roi_map.top = 0;
-                crop_meta.roi_map.width = cpp_crop->crop.width;
-                crop_meta.roi_map.height = cpp_crop->crop.height;
-            }
-            ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_PARM_JPEG_ENCODE_CROP,
-                    crop_meta);
-            LOGH("Add JPEG encode crop left %d, top %d, width %d, height %d, mCameraId %d",
-                    crop_meta.crop.left, crop_meta.crop.top,
-                    crop_meta.crop.width, crop_meta.crop.height, mCameraId);
-            LOGH("Add JPEG encode crop ROI left %d, top %d, width %d, height %d, mCameraId %d",
-                    crop_meta.roi_map.left, crop_meta.roi_map.top,
-                    crop_meta.roi_map.width, crop_meta.roi_map.height, mCameraId);
-
-            // Add JPEG scale information
-            cam_dimension_t scale_dim;
-            memset(&scale_dim, 0, sizeof(cam_dimension_t));
-            if (frame_settings.exists(QCAMERA3_JPEG_ENCODE_CROP_ROI)) {
-                int32_t *roi =
-                    frame_settings.find(QCAMERA3_JPEG_ENCODE_CROP_ROI).data.i32;
-                scale_dim.width = roi[2];
-                scale_dim.height = roi[3];
-                ADD_SET_PARAM_ENTRY_TO_BATCH(reprocParam, CAM_INTF_PARM_JPEG_SCALE_DIMENSION,
-                    scale_dim);
-                LOGH("Add JPEG encode scale width %d, height %d, mCameraId %d",
-                    scale_dim.width, scale_dim.height, mCameraId);
-            }
+                    ddm_info->rotation_info);
         }
     }
 
@@ -9515,7 +8863,7 @@ int QCamera3HardwareInterface::translateToHalMetadata
 
     if (frame_settings.exists(ANDROID_COLOR_CORRECTION_GAINS)) {
         cam_color_correct_gains_t colorCorrectGains;
-        for (size_t i = 0; i < CC_GAIN_MAX; i++) {
+        for (size_t i = 0; i < CC_GAINS_COUNT; i++) {
             colorCorrectGains.gains[i] =
                     frame_settings.find(ANDROID_COLOR_CORRECTION_GAINS).data.f[i];
         }
@@ -9586,21 +8934,10 @@ int QCamera3HardwareInterface::translateToHalMetadata
     if (frame_settings.exists(ANDROID_EDGE_MODE)) {
         cam_edge_application_t edge_application;
         edge_application.edge_mode = frame_settings.find(ANDROID_EDGE_MODE).data.u8[0];
-
         if (edge_application.edge_mode == CAM_EDGE_MODE_OFF) {
             edge_application.sharpness = 0;
         } else {
-            edge_application.sharpness =
-                    gCamCapability[mCameraId]->sharpness_ctrl.def_value; //default
-            if (frame_settings.exists(QCAMERA3_SHARPNESS_STRENGTH)) {
-                int32_t sharpness =
-                        frame_settings.find(QCAMERA3_SHARPNESS_STRENGTH).data.i32[0];
-                if (sharpness >= gCamCapability[mCameraId]->sharpness_ctrl.min_value &&
-                    sharpness <= gCamCapability[mCameraId]->sharpness_ctrl.max_value) {
-                    LOGD("Setting edge mode sharpness %d", sharpness);
-                    edge_application.sharpness = sharpness;
-                }
-            }
+            edge_application.sharpness = gCamCapability[mCameraId]->sharpness_ctrl.def_value; //default
         }
         if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_META_EDGE_MODE, edge_application)) {
             rc = BAD_VALUE;
@@ -9770,29 +9107,6 @@ int QCamera3HardwareInterface::translateToHalMetadata
             rc = BAD_VALUE;
         }
     }
-
-#ifndef USE_HAL_3_3
-    if (frame_settings.exists(ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST)) {
-        int32_t ispSensitivity =
-            frame_settings.find(ANDROID_CONTROL_POST_RAW_SENSITIVITY_BOOST).data.i32[0];
-        if (ispSensitivity <
-            gCamCapability[mCameraId]->isp_sensitivity_range.min_sensitivity) {
-                ispSensitivity =
-                    gCamCapability[mCameraId]->isp_sensitivity_range.min_sensitivity;
-                LOGD("clamp ispSensitivity to %d", ispSensitivity);
-        }
-        if (ispSensitivity >
-            gCamCapability[mCameraId]->isp_sensitivity_range.max_sensitivity) {
-                ispSensitivity =
-                    gCamCapability[mCameraId]->isp_sensitivity_range.max_sensitivity;
-                LOGD("clamp ispSensitivity to %d", ispSensitivity);
-        }
-        if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_META_ISP_SENSITIVITY,
-                ispSensitivity)) {
-            rc = BAD_VALUE;
-        }
-    }
-#endif
 
     if (frame_settings.exists(ANDROID_SHADING_MODE)) {
         uint8_t shadingMode = frame_settings.find(ANDROID_SHADING_MODE).data.u8[0];
@@ -9986,15 +9300,6 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
     }
 
-    if (frame_settings.exists(QCAMERA3_EXPOSURE_METER)) {
-        int32_t* exposure_metering_mode =
-                frame_settings.find(QCAMERA3_EXPOSURE_METER).data.i32;
-        if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_AEC_ALGO_TYPE,
-                *exposure_metering_mode)) {
-            rc = BAD_VALUE;
-        }
-    }
-
     if (frame_settings.exists(ANDROID_SENSOR_TEST_PATTERN_MODE)) {
         int32_t fwk_testPatternMode =
                 frame_settings.find(ANDROID_SENSOR_TEST_PATTERN_MODE).data.i32[0];
@@ -10125,45 +9430,10 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
     }
 
-    // ISO/Exposure Priority
-    if (frame_settings.exists(QCAMERA3_USE_ISO_EXP_PRIORITY) &&
-        frame_settings.exists(QCAMERA3_SELECT_PRIORITY)) {
-        cam_priority_mode_t mode =
-                (cam_priority_mode_t)frame_settings.find(QCAMERA3_SELECT_PRIORITY).data.i32[0];
-        if((CAM_ISO_PRIORITY == mode) || (CAM_EXP_PRIORITY == mode)) {
-            cam_intf_parm_manual_3a_t use_iso_exp_pty;
-            use_iso_exp_pty.previewOnly = FALSE;
-            uint64_t* ptr = (uint64_t*)frame_settings.find(QCAMERA3_USE_ISO_EXP_PRIORITY).data.i64;
-            use_iso_exp_pty.value = *ptr;
-
-            if(CAM_ISO_PRIORITY == mode) {
-                if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_ISO,
-                        use_iso_exp_pty)) {
-                    rc = BAD_VALUE;
-                }
-            }
-            else {
-                if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_EXPOSURE_TIME,
-                        use_iso_exp_pty)) {
-                    rc = BAD_VALUE;
-                }
-            }
-
-            if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_ZSL_MODE, 1)) {
-                    rc = BAD_VALUE;
-            }
-        }
-    } else {
-        if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_ZSL_MODE, 0)) {
-            rc = BAD_VALUE;
-        }
-    }
-
-    // Saturation
-    if (frame_settings.exists(QCAMERA3_USE_SATURATION)) {
-        int32_t* use_saturation =
-                frame_settings.find(QCAMERA3_USE_SATURATION).data.i32;
-        if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_SATURATION, *use_saturation)) {
+    if (frame_settings.exists(QCAMERA3_USE_AV_TIMER)) {
+        uint8_t* use_av_timer =
+                frame_settings.find(QCAMERA3_USE_AV_TIMER).data.u8;
+        if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_META_USE_AV_TIMER, *use_av_timer)) {
             rc = BAD_VALUE;
         }
     }
@@ -10214,51 +9484,7 @@ void QCamera3HardwareInterface::captureResultCb(mm_camera_super_buf_t *metadata,
     return;
 }
 
-/*===========================================================================
- * FUNCTION   : setBufferErrorStatus
- *
- * DESCRIPTION: Callback handler for channels to report any buffer errors
- *
- * PARAMETERS :
- *   @ch     : Channel on which buffer error is reported from
- *   @frame_number  : frame number on which buffer error is reported on
- *   @buffer_status : buffer error status
- *   @userdata: userdata
- *
- * RETURN     : NONE
- *==========================================================================*/
-void QCamera3HardwareInterface::setBufferErrorStatus(QCamera3Channel* ch,
-        uint32_t frame_number, camera3_buffer_status_t err, void *userdata)
-{
-    QCamera3HardwareInterface *hw = (QCamera3HardwareInterface *)userdata;
-    if (hw == NULL) {
-        LOGE("Invalid hw %p", hw);
-        return;
-    }
 
-    hw->setBufferErrorStatus(ch, frame_number, err);
-    return;
-}
-
-void QCamera3HardwareInterface::setBufferErrorStatus(QCamera3Channel* ch,
-        uint32_t frameNumber, camera3_buffer_status_t err)
-{
-    LOGD("channel: %p, frame# %d, buf err: %d", ch, frameNumber, err);
-    pthread_mutex_lock(&mMutex);
-
-    for (auto& req : mPendingBuffersMap.mPendingBuffersInRequest) {
-        if (req.frame_number != frameNumber)
-            continue;
-        for (auto& k : req.mPendingBufferList) {
-            if(k.stream->priv == ch) {
-                k.bufStatus = CAMERA3_BUFFER_STATUS_ERROR;
-            }
-        }
-    }
-
-    pthread_mutex_unlock(&mMutex);
-    return;
-}
 /*===========================================================================
  * FUNCTION   : initialize
  *
@@ -10676,8 +9902,8 @@ QCamera3ReprocessChannel *QCamera3HardwareInterface::addOfflineReprocChannel(
     QCamera3ReprocessChannel *pChannel = NULL;
 
     pChannel = new QCamera3ReprocessChannel(mCameraHandle->camera_handle,
-            mChannelHandle, mCameraHandle->ops, captureResultCb, setBufferErrorStatus,
-            config.padding, CAM_QCOM_FEATURE_NONE, this, inputChHandle);
+            mChannelHandle, mCameraHandle->ops, captureResultCb, config.padding,
+            CAM_QCOM_FEATURE_NONE, this, inputChHandle);
     if (NULL == pChannel) {
         LOGE("no mem for reprocess channel");
         return NULL;
@@ -10971,7 +10197,6 @@ int32_t QCamera3HardwareInterface::dynamicUpdateMetaStreamInfo()
     /* Send meta stream info once again so that ISP can start */
     ADD_SET_PARAM_ENTRY_TO_BATCH(mParameters,
             CAM_INTF_META_STREAM_INFO, mStreamConfigInfo);
-    g0245d_mirror_stream_info(mParameters, mStreamConfigInfo);
     rc = mCameraHandle->ops->set_parms(mCameraHandle->camera_handle,
             mParameters);
     if (rc < 0) {
@@ -11176,9 +10401,10 @@ int32_t QCamera3HardwareInterface::notifyErrorForPendingRequests()
         } else {
 
             // Go through the pending requests info and send error request to framework
+            LOGE("Sending ERROR REQUEST for all pending requests");
             pendingRequestIterator i = mPendingRequestsList.begin(); //make sure i is at the beginning
 
-            LOGH("Sending ERROR REQUEST for frame %d", req->frame_number);
+            LOGE("Sending ERROR REQUEST for frame %d", req->frame_number);
 
             // Send error notify to frameworks
             camera3_notify_msg_t notify_msg;
@@ -11243,10 +10469,8 @@ bool QCamera3HardwareInterface::isOnEncoder(
         const cam_dimension_t max_viewfinder_size,
         uint32_t width, uint32_t height)
 {
-    return ((width > (uint32_t)max_viewfinder_size.width) ||
-            (height > (uint32_t)max_viewfinder_size.height) ||
-            (width > (uint32_t)VIDEO_4K_WIDTH) ||
-            (height > (uint32_t)VIDEO_4K_HEIGHT));
+    return (width > (uint32_t)max_viewfinder_size.width ||
+            height > (uint32_t)max_viewfinder_size.height);
 }
 
 /*===========================================================================
@@ -11348,27 +10572,6 @@ void PendingBuffersMap::removeBuf(buffer_handle_t *buffer)
 }
 
 /*===========================================================================
- * FUNCTION   : getBufErrStatus
- *
- * DESCRIPTION: get buffer error status
- *
- * PARAMETERS : @buffer: buffer handle
- *
- * RETURN     : Error status
- *
- *==========================================================================*/
-int32_t PendingBuffersMap::getBufErrStatus(buffer_handle_t *buffer)
-{
-    for (auto& req : mPendingBuffersInRequest) {
-        for (auto& k : req.mPendingBufferList) {
-            if (k.buffer == buffer)
-                return k.bufStatus;
-        }
-    }
-    return CAMERA3_BUFFER_STATUS_OK;
-}
-
-/*===========================================================================
  * FUNCTION   : setPAAFSupport
  *
  * DESCRIPTION: Set the preview-assisted auto focus support bit in
@@ -11390,15 +10593,22 @@ void QCamera3HardwareInterface::setPAAFSupport(
             feature_mask, stream_type, filter_arrangement);
 
     switch (filter_arrangement) {
-    case CAM_FILTER_ARRANGEMENT_Y:
-        if ((stream_type == CAM_STREAM_TYPE_PREVIEW) ||
-                (stream_type == CAM_STREAM_TYPE_ANALYSIS) ||
+    case CAM_FILTER_ARRANGEMENT_RGGB:
+    case CAM_FILTER_ARRANGEMENT_GRBG:
+    case CAM_FILTER_ARRANGEMENT_GBRG:
+    case CAM_FILTER_ARRANGEMENT_BGGR:
+        if ((stream_type == CAM_STREAM_TYPE_CALLBACK) ||
+                (stream_type == CAM_STREAM_TYPE_PREVIEW) ||
                 (stream_type == CAM_STREAM_TYPE_VIDEO)) {
             feature_mask |= CAM_QCOM_FEATURE_PAAF;
         }
         break;
+    case CAM_FILTER_ARRANGEMENT_Y:
+        if (stream_type == CAM_STREAM_TYPE_ANALYSIS) {
+            feature_mask |= CAM_QCOM_FEATURE_PAAF;
+        }
+        break;
     default:
-        LOGD("PAAF not supported for format %d",filter_arrangement);
         break;
     }
 }
@@ -11429,6 +10639,6 @@ uint32_t QCamera3HardwareInterface::getSensorMountAngle()
 const cam_related_system_calibration_data_t *QCamera3HardwareInterface::getRelatedCalibrationData()
 {
     return (const cam_related_system_calibration_data_t *)
-            &(gCamCapability[mCameraId]->related_cam_calibration);
+        &(gCamCapability[mCameraId]->related_cam_calibration);
 }
 }; //end namespace qcamera

@@ -89,123 +89,121 @@ product/lib64/libaptXHD_encoder.so|e13fa70c97caaa24d061678bdee608eb8850a69e
 # Bluetooth (shared dependencies)
 vendor/lib64/vendor.qti.hardware.fm@1.0_vendor.so
 
-# Camera
-# libshim_camera.so is built from camera_shims/libshim_camera.c in this device
-# tree; the former vendor copy was an unused stale blob.
-vendor/lib/libshim_metadata.so
-vendor/lib/libshim_mutex.so
-vendor/lib/libchromaflash.so
-vendor/lib/libflash_pmic.so
-vendor/lib/libjpegdhw.so
-vendor/lib/libjpegdmahw.so
-vendor/lib/libjpegehw.so
-vendor/lib/libmmcamera2_c2d_module.so
-vendor/lib/libmmcamera2_cpp_module.so
-vendor/lib/libmmcamera2_frame_algorithm.so
-vendor/lib/libmmcamera2_iface_modules.so
-vendor/lib/libmmcamera2_imglib_modules.so
-vendor/lib/libmmcamera2_isp_modules.so
-vendor/lib/libmmcamera2_is.so
-vendor/lib/libmmcamera2_mct.so
-vendor/lib/libmmcamera2_memleak.so
-vendor/lib/libmmcamera2_pp_buf_mgr.so
-vendor/lib/libmmcamera2_pproc_modules.so
-vendor/lib/libmmcamera2_q3a_core.so
-vendor/lib/libmmcamera2_sensor_modules.so
-vendor/lib/libmmcamera2_stats_algorithm.so
-vendor/lib/libmmcamera2_stats_modules.so
-vendor/lib/libmmcamera_chromaflash_lib.so
-vendor/lib/libmmcamera_csidtg.so
-vendor/lib/libmmcamera_dbg.so
-vendor/lib/libmmcamera_dummyalgo.so
-vendor/lib/libmmcamera_eebinparse.so
-vendor/lib/libmmcamera_eeprom_util.so
-vendor/lib/libmmcamera_eztune_module.so
-vendor/lib/libmmcamera_facedetection_lib.so
-vendor/lib/libmmcamera_faceproc.so
-vendor/lib/libmmcamera_faceproc2.so
-vendor/lib/libmmcamera_hdr_gb_lib.so
-vendor/lib/libmmcamera_hvx_add_constant.so
-vendor/lib/libmmcamera_hvx_grid_sum.so
-vendor/lib/libmmcamera_hvx_zzHDR.so
-vendor/lib/libmmcamera_imglib_faceproc_adspstub.so
-vendor/lib/libmmcamera_imglib.so
-vendor/lib/libmmcamera_llvd.so
-vendor/lib/libmmcamera_optizoom_lib.so
-vendor/lib/libmmcamera_paaf_lib.so
-vendor/lib/libmmcamera_pdaf.so
-vendor/lib/libmmcamera_pdafcamif.so
-vendor/lib/libmmcamera_ppbase_module.so
-vendor/lib/libmmcamera_stillmore_lib.so
-vendor/lib/libmmcamera_sw2d_lib.so
-vendor/lib/libmmcamera_thread_services.so
-vendor/lib/libmmcamera_tintless_algo.so
-vendor/lib/libmmcamera_tintless_bg_pca_algo.so
-vendor/lib/libmmcamera_trueportrait_lib.so
-vendor/lib/libmmcamera_tuning_lookup.so
-vendor/lib/libmmcamera_tuning.so
-vendor/lib/libmmcamera_ubifocus_lib.so
-vendor/lib/libmmjpeg.so
-vendor/lib/libmmlib2d_interface.so
-vendor/lib/libmmqjpeg_codec.so
-vendor/lib/libmmqjpegdma.so
-vendor/lib/libmpbase.so
-vendor/lib/libmorpho_easy_hdr.so
-vendor/lib/libmorpho_hdr_checker.so
-vendor/lib/libmorpho_image_stab4.so
-vendor/lib/liboptizoom.so
-vendor/lib/libqomx_jpegdec.so
-vendor/lib/libqomx_jpegenc_pipe.so
-vendor/lib/libqomx_jpegenc.so
-vendor/lib/libseemore.so
-vendor/lib/libtm_interface.so
-vendor/lib/libubifocus.so
+# Camera - platform half of the mm-camera stack.
+#
+# Source: [leeco-msm8996] = LeEco msm8996-common blob set
+#   (leeco/vendor_extracted/proprietary_vendor_leeco-lineage-18.1/msm8996-common),
+#   mm-camera 2.11.x. The daemon and every module it dlopen()s are one ABI
+#   generation and have to come from the same build: the sensor module carries
+#   the embedded sensor_lib_t layout that the LeEco-era sensor libs are compiled
+#   against, which the stock Gree 6.0.1 modules (2.2.0) do not share.
+#
+# NOT extracted (built from source in this device tree):
+#   libmmcamera_interface.so  <- camera/QCamera2/stack/mm-camera-interface
+#   libmmjpeg_interface.so    <- camera/mm-image-codec
+#   libqomx_core.so           <- camera/mm-image-codec/qomx_core
+#   libcamshim.so             <- shims/camshim.cpp (Android 6 sensor API stubs,
+#                                DT_NEEDED of libmmcamera2_stats_modules.so)
+#   libshim_mutex.so          <- camera_shims/libshim_mutex.c (first DT_NEEDED
+#                                of the daemon)
+#   mm-qcamera-daemon         <- camera_blobs/ (patched, see its BLOBS.md)
+#
+# The per-sensor half (sensor lib, chromatix, actuator, eeprom, flash, XML) is
+# CMOS-specific and lives in device/gree/g0245d/proprietary-files.txt.
 
-# Camera firmware
--vendor/firmware/cpp_firmware_v1_10_0.fw:vendor/firmware/cpp_firmware_v1_10_0.fw
+# Camera - platform modules
+vendor/lib/libmm-qcamera.so|deb158c1f08234912526c3eaa1b9db9806e1c4b7
+vendor/lib/libmmcamera2_c2d_module.so|1c5113b2fcdb741a67656e731f58ab74c1a40af0
+vendor/lib/libmmcamera2_cpp_module.so|def3f963888645c6e402850145c4d940f218390d
+vendor/lib/libmmcamera2_frame_algorithm.so|db4b1954b0c14e8da95c4f5ae38cc195b68a0e2f
+vendor/lib/libmmcamera2_iface_modules.so|feadcca03b73e97f90b45cf8f920ba4674118ed6
+vendor/lib/libmmcamera2_imglib_modules.so|a9af4199f8570a5cf7e503a0ce30f755ac34758c
+vendor/lib/libmmcamera2_is.so|939093d1b25343cefa423c72562d5ea9c5b6b53f
+vendor/lib/libmmcamera2_isp_modules.so|a4918f70d8ec9f61d23e551d872cde7d066f2de4
+vendor/lib/libmmcamera2_mct.so|c12ce6dfd95ce763fb34e9d08a8f077bb1c62459
+vendor/lib/libmmcamera2_memleak.so|0f285aa8a30f25f1c3690f061272511a0164487c
+vendor/lib/libmmcamera2_pp_buf_mgr.so|ffb6556d7f5062201b600b000608c22a3744d729
+vendor/lib/libmmcamera2_pproc_modules.so|1d96aba62349295bd767ef8f86990eb4c9f7cc35
+vendor/lib/libmmcamera2_q3a_core.so|92380218f4642986f6b60428743d4d181fc9c6f6
+vendor/lib/libmmcamera2_sensor_modules.so|3ee7fefbdae85cf38a43afaa3f1e47466207f98a
+vendor/lib/libmmcamera2_stats_algorithm.so|735e2f707763d8a8f6b8e58eae596bd93df23354
+vendor/lib/libmmcamera2_stats_modules.so|a945b507d0a55afe1b836d516354e5eddb999ac2
+vendor/lib/libmmcamera_dbg.so|8769d090a61fb2d5ce06d51ff4a9c9ee89be6318
+vendor/lib/libmmcamera_dummyalgo.so|2da4909eb5e766ee79f5a8724958f55b855e2d43
+vendor/lib/libmmcamera_eebinparse.so|1bddad5cfbeddb130811509fecafe93cebfb1d15
+vendor/lib/libmmcamera_eeprom_util.so|f4278656e56a7efb5fc00df72941a635b49dae95
+vendor/lib/libmmcamera_eztune_module.so|30e30a65c8d4da8eec44009ff4627e388b217a8f
+vendor/lib/libmmcamera_facedetection_lib.so|2149513321238d680d5d2fe5a0d1e98d5e62e8db
+vendor/lib/libmmcamera_faceproc.so|2b580dc5464b390586246ad3cc23efdf903a2833
+vendor/lib/libmmcamera_faceproc2.so|27f802a68cc8aab70ba0637fd60e5d5c52f606a0
+vendor/lib/libmmcamera_hvx_add_constant.so|33723544256af288ff2d6adc2838223ed4165591
+vendor/lib/libmmcamera_hvx_grid_sum.so|01525c8636802a3a693da5e81abae26a535f73e1
+vendor/lib/libmmcamera_hvx_zzHDR.so|9d0becaa82611b940e905b61e8e5fc187ba49d4c
+vendor/lib/libmmcamera_imglib.so|74049f6131aca8e0f2f72d50d0d31e9870cbc960
+vendor/lib/libmmcamera_imglib_faceproc_adspstub.so|fe58455d7c91f24c47bd28c6e5fc5cd60c34dc56
+vendor/lib/libmmcamera_paaf_lib.so|83f2a89000cd7c452c71c4a820bb6b2c9c26873b
+vendor/lib/libmmcamera_pdaf.so|860daf19dcb3930cf8a29034aa9e0931aa38219e
+vendor/lib/libmmcamera_pdafcamif.so|bb841ac8fb685cbf2f432cd80f9703bcc57e7d13
+vendor/lib/libmmcamera_ppbase_module.so|57cbbe13f800d6432214897175ce216428eb91b9
+vendor/lib/libmmcamera_ppeiscore.so|b431dabc2e79fa0cdec696e57ec84f267194a80c
+vendor/lib/libmmcamera_thread_services.so|3108f2677f17c8caafb45a08330299b6a8eb921b
+vendor/lib/libmmcamera_tintless_algo.so|b8f9813e50f51ab664ea27b194e998a4e43fec18
+vendor/lib/libmmcamera_tintless_bg_pca_algo.so|be10a554dd8eebb541df30aac919b735284ebfda
+vendor/lib/libmmcamera_tuning.so|4142bc44b7a70fd724208b5b29c30ca39933a047
+vendor/lib/libmmcamera_tuning_lookup.so|24f0477cf3fbbd668ad475623740f61cd8f46ca3
 
-# Camera sensors
-vendor/lib/libmmcamera_isp_abf47.so
-vendor/lib/libmmcamera_isp_aec_bg_stats47.so
-vendor/lib/libmmcamera_isp_bf_stats47.so
-vendor/lib/libmmcamera_isp_bg_stats46.so
-vendor/lib/libmmcamera_isp_bhist_stats44.so
-vendor/lib/libmmcamera_isp_black_level47.so
-vendor/lib/libmmcamera_isp_bpc47.so
-vendor/lib/libmmcamera_isp_cac47.so
-vendor/lib/libmmcamera_isp_chroma_enhan40.so
-vendor/lib/libmmcamera_isp_chroma_suppress40.so
-vendor/lib/libmmcamera_isp_clamp_encoder40.so
-vendor/lib/libmmcamera_isp_clamp_video40.so
-vendor/lib/libmmcamera_isp_clamp_viewfinder40.so
-vendor/lib/libmmcamera_isp_color_correct46.so
-vendor/lib/libmmcamera_isp_color_xform_encoder46.so
-vendor/lib/libmmcamera_isp_color_xform_video46.so
-vendor/lib/libmmcamera_isp_color_xform_viewfinder46.so
-vendor/lib/libmmcamera_isp_cs_stats46.so
-vendor/lib/libmmcamera_isp_demosaic47.so
-vendor/lib/libmmcamera_isp_demux40.so
-vendor/lib/libmmcamera_isp_fovcrop_encoder46.so
-vendor/lib/libmmcamera_isp_fovcrop_video46.so
-vendor/lib/libmmcamera_isp_fovcrop_viewfinder46.so
-vendor/lib/libmmcamera_isp_gamma44.so
-vendor/lib/libmmcamera_isp_gic46.so
-vendor/lib/libmmcamera_isp_gtm46.so
-vendor/lib/libmmcamera_isp_hdr46.so
-vendor/lib/libmmcamera_isp_hdr_be_stats46.so
-vendor/lib/libmmcamera_isp_ihist_stats46.so
-vendor/lib/libmmcamera_isp_linearization40.so
-vendor/lib/libmmcamera_isp_ltm47.so
-vendor/lib/libmmcamera_isp_mce40.so
-vendor/lib/libmmcamera_isp_mesh_rolloff44.so
-vendor/lib/libmmcamera_isp_pedestal_correct46.so
-vendor/lib/libmmcamera_isp_rs_stats46.so
-vendor/lib/libmmcamera_isp_scaler_encoder46.so
-vendor/lib/libmmcamera_isp_scaler_video46.so
-vendor/lib/libmmcamera_isp_scaler_viewfinder46.so
-vendor/lib/libmmcamera_isp_sce40.so
-vendor/lib/libmmcamera_isp_snr47.so
-vendor/lib/libmmcamera_isp_sub_module.so
+# Camera - JPEG / QOMX
+vendor/lib/libjpegdhw.so|1e1d87cf6b85978482000c1bc4f07d2f18a83a21
+vendor/lib/libjpegehw.so|86fd4c529a431f207b1a1dd0de8bddb80a6373a0
+vendor/lib/libmmjpeg.so|9a502519441fd45a2cafc4c6b3603eb393ed6ccb
+vendor/lib/libmmqjpeg_codec.so|e39ced5da1a865eae4f93d8cfec6f88040bfe445
+vendor/lib/libmmqjpegdma.so|5abddee60bde3cdd6fbac3287e18632a143f2106
+vendor/lib/libqomx_jpegdec.so|ce234ef418103a2756fce4cc51cfbf02c0c527f5
+vendor/lib/libqomx_jpegenc.so|56e2727b8412c7add3237336b5022602dfd0aaef
+vendor/lib/libqomx_jpegenc_pipe.so|5c0dda9b0f7990c8a307b61ddfb0d2e322fc1c74
+
+# Camera - ISP sub-modules
+vendor/lib/libmmcamera_isp_abf47.so|d591509428e8389bd56ae5b99d3d91e3bdb713f4
+vendor/lib/libmmcamera_isp_aec_bg_stats47.so|ebee5f2f39c63c4a98a6fbde3c1dc135e04c7e98
+vendor/lib/libmmcamera_isp_bf_stats47.so|fffdec596ad86cceceed3a791737c7b9b89cee75
+vendor/lib/libmmcamera_isp_bg_stats46.so|364a4c2f4c00a7020ba10e399ecddcfaceb091e3
+vendor/lib/libmmcamera_isp_bhist_stats44.so|bf33277085cad7e11bd99b894b2e3b82d6deac6e
+vendor/lib/libmmcamera_isp_black_level47.so|a2534c88a79b50d58f04ce1e4f8af6d51fda8c00
+vendor/lib/libmmcamera_isp_bpc47.so|b0bd02a26b60781186018ba9bbe13f726a5dc81d
+vendor/lib/libmmcamera_isp_cac47.so|c560dda438984a50fdc139c368a433a9761d08ec
+vendor/lib/libmmcamera_isp_chroma_enhan40.so|22b5e49ee3bf60b15c84c59aa67457377b24cf98
+vendor/lib/libmmcamera_isp_chroma_suppress40.so|145ce2668d70d215d8fc47dc7ef3efee20fd209c
+vendor/lib/libmmcamera_isp_clamp_encoder40.so|02ebc0b636d282fdb36eedf6d6d8eaeb502b8c3a
+vendor/lib/libmmcamera_isp_clamp_video40.so|6ce2e913bc8aa8e2ac6f129b1059f0694452649c
+vendor/lib/libmmcamera_isp_clamp_viewfinder40.so|3c71dfe02f6a48cddb2d2e72062cb36e27014100
+vendor/lib/libmmcamera_isp_color_correct46.so|792ecfe63bff6358903e6c3f5f155f4cf5f2e9e7
+vendor/lib/libmmcamera_isp_color_xform_encoder46.so|b2c1be82e807bcb6119140bc65dd99a2cca04caa
+vendor/lib/libmmcamera_isp_color_xform_video46.so|bcde96223e667f5afbf01eb10190496e139d1f16
+vendor/lib/libmmcamera_isp_color_xform_viewfinder46.so|a5a421e90f286e7c479002fa9178a9afebaf7206
+vendor/lib/libmmcamera_isp_cs_stats46.so|c05cc8213dac088c8f882f15ed3a007b1a122b6a
+vendor/lib/libmmcamera_isp_demosaic47.so|138a6fafb8a3465b37e28b03e2700786203ed64d
+vendor/lib/libmmcamera_isp_demux40.so|de9c8fb0d4f45b1be9fdaed33efa0ed40cd087fc
+vendor/lib/libmmcamera_isp_fovcrop_encoder46.so|878e9f9e9e57f2aebf3c2e5ef2230b27ed596137
+vendor/lib/libmmcamera_isp_fovcrop_video46.so|e8f0bf317d4d54f5f4c4476b386cd0ebf7fc730d
+vendor/lib/libmmcamera_isp_fovcrop_viewfinder46.so|ab5124d2e0947abb2ae2bd56bdf055b2d845dbcc
+vendor/lib/libmmcamera_isp_gamma44.so|5375e96fb565ab3f12e57fa00150fe007a6f9584
+vendor/lib/libmmcamera_isp_gic46.so|65e29c7598a68acf32095577a9892d94e5efc1bc
+vendor/lib/libmmcamera_isp_gtm46.so|486be7eec5f1b4e0711226a5c5beb203eca1995b
+vendor/lib/libmmcamera_isp_hdr46.so|2bb77baf222465b51894b88066f8639b4624e274
+vendor/lib/libmmcamera_isp_hdr_be_stats46.so|d77d6a9dd30489c2a9a34ab4ac3d5c251f759a30
+vendor/lib/libmmcamera_isp_ihist_stats46.so|42ec943b8950834862619ecbbccc328cda7d9806
+vendor/lib/libmmcamera_isp_linearization40.so|dc96ea9de749d9cdde26ad8de29ce8b0f448631e
+vendor/lib/libmmcamera_isp_ltm47.so|967b9a217ebd622dae4acf69c933c7f7c892d14a
+vendor/lib/libmmcamera_isp_mce40.so|7f983b621978773427c7dfee614c6533dcc5a414
+vendor/lib/libmmcamera_isp_mesh_rolloff44.so|05f474e78aa871b3429e1628d221b3638bc648f4
+vendor/lib/libmmcamera_isp_pedestal_correct46.so|004f1b6e0cfd881bbb1d3080c73b7ea01b3e90f1
+vendor/lib/libmmcamera_isp_rs_stats46.so|d68f744b0724d028e723832463e4aecfd0182085
+vendor/lib/libmmcamera_isp_scaler_encoder46.so|7bbfc0f76f9c06f55b81eae1529e4df399e1ed9d
+vendor/lib/libmmcamera_isp_scaler_video46.so|df7d74dfcfc3e1ee83045218f2be3dda0cc3aeed
+vendor/lib/libmmcamera_isp_scaler_viewfinder46.so|9e88ac161e20015c1cd093a0a07a84678a7be75e
+vendor/lib/libmmcamera_isp_sce40.so|c56210d76256807abb7cb31f9dc923adb78392fd
+vendor/lib/libmmcamera_isp_snr47.so|44f15661d64906cb1e87de1e028f87f0f022c928
+vendor/lib/libmmcamera_isp_sub_module.so|5fb215ead8c3eefb1c2a0f3c6730dd9d3a55365c
 
 # Charger
 vendor/bin/hvdcp_opti
@@ -747,9 +745,7 @@ vendor/lib/libwfdhdcpcp.so|e459d08d32b9d93f498413172625861d3cc08c5c
 vendor/lib/libwfdmmservice.so|f180f820e507d7ed2676b0d66d6d63cb74458563
 vendor/lib/libwfdmodulehdcpsession.so|4800ec57f1a546200389b98221145a310c5d6aca
 
-# Camera HAL module + its two interface libs: declared by the vendor makefile
-# but missing from this list, so they are pinned here too.
-vendor/lib/hw/camera.msm8996.so|d49b329ebfbdc601fbf6dc6cb5fa3c059bafd6ad
-vendor/lib/libmmcamera_interface.so|c514ec63066f5490f34483ab0f075be8b2b24487
-vendor/lib/libmmjpeg_interface.so|c687032310c52a55dfdd494189d722b3820ba7c2
+# Camera HAL module and its two interface libs are no longer pinned as blobs:
+# camera.msm8996.so, libmmcamera_interface.so and libmmjpeg_interface.so are all
+# built from the source in camera/ now (see the Camera block at the top).
 
