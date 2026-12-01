@@ -7021,11 +7021,15 @@ int QCamera3HardwareInterface::initStaticMetadata(uint32_t cameraId)
                       supported_indexes,
                       cameraId);
 
-    if (supported_scene_modes_cnt == 0) {
-        supported_scene_modes_cnt = 1;
-        avail_scene_modes[0] = ANDROID_CONTROL_SCENE_MODE_DISABLED;
-    }
-
+    // AOSP Parameters::buildFastInfo() rejects a camera whose
+    // SCENE_MODE_OVERRIDES list is non-empty while AVAILABLE_SCENE_MODES
+    // is empty ("unable to build defaults" -> ENODEV at client init).
+    // Sensors without chromatix-provided scene modes (front ov8856_cmb199,
+    // supported_scene_modes_cnt == 0) must publish an empty override list
+    // so both entries stay consistent.  The previous code forced one
+    // DISABLED override entry with {AE_OFF, WB_OFF, AF_OFF}; AF_OFF is
+    // additionally rejected by buildFastInfo for fixed-focus sensors
+    // whose minFocusDistance is non-zero.
     staticInfo.update(ANDROID_CONTROL_SCENE_MODE_OVERRIDES,
             scene_mode_overrides, supported_scene_modes_cnt * 3);
 
