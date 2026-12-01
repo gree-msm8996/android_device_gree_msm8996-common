@@ -8945,6 +8945,30 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
         LOGD("precaptureTrigger: %d precaptureTriggerID: %d",
                 aecTrigger.trigger, aecTrigger.trigger_id);
+    } else if (gLastFlashMode[mCameraId] != ANDROID_FLASH_MODE_OFF) {
+        /* A still capture with the flash enabled needs the AEC to run its
+         * preflash sequence, and the 2.11 AEC only enters it on an explicit
+         * AE precapture trigger.  AOSP Camera2 requests
+         * ANDROID_FLASH_MODE_SINGLE with ANDROID_CONTROL_AE_MODE_ON and never
+         * sends the trigger itself, so without one the LED stays dark and the
+         * capture is just a normal exposure (AEC sits at preCap=0).  Make up
+         * the trigger for still-capture requests only; doing it for preview
+         * would strobe continuously. */
+        bool isStillCapture = false;
+        if (frame_settings.exists(ANDROID_CONTROL_CAPTURE_INTENT)) {
+            isStillCapture =
+                (frame_settings.find(ANDROID_CONTROL_CAPTURE_INTENT).data.u8[0] ==
+                 ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE);
+        }
+        if (isStillCapture) {
+            aecTrigger.trigger = CAM_AEC_TRIGGER_START;
+            aecTrigger.trigger_id = 0;
+            if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata,
+                    CAM_INTF_META_AEC_PRECAPTURE_TRIGGER, aecTrigger)) {
+                rc = BAD_VALUE;
+            }
+            LOGD("precaptureTrigger: injected START for flash capture");
+        }
     }
 
     /* af_trigger may arrive without a trigger id (see the note above) */
