@@ -32,6 +32,7 @@
 // System dependencies
 #include <stdio.h>
 #include <fcntl.h>
+#include <unistd.h>
 #include <media/msm_cam_sensor.h>
 
 // Camera dependencies
@@ -48,13 +49,67 @@ extern "C" {
 #define FLASH_PATH_FIRST "/sys/devices/soc/soc:qcom,camera-flash/flashled1"
 #define FLASH_PATH_SECOND "/sys/devices/soc/soc:qcom,camera-flash/flashled2"
 #else
-#define FLASH_PATH_FIRST "/sys/class/leds/torch-light0/brightness"
-#define FLASH_PATH_SECOND "/sys/class/leds/torch-light1/brightness"
+/* The LED classdev that backs the PMIC flash module is not named consistently
+ * across msm8996 boards. Kernels built from the Qualcomm reference config
+ * register "torch-lightN" with mode 0644 root:root, which a HAL running as
+ * cameraserver cannot open for writing at all. The qpnp-flash driver used on
+ * this board additionally registers "led:torch_N" with mode 0666, and that is
+ * the node the flash LED actually listens on. Probe the candidates in order
+ * and keep the first one that is both present and writable, instead of
+ * hardcoding a single name. */
+#define FLASH_PATH_FIRST_CANDIDATES {\
+    "/sys/class/leds/led:torch_0/brightness",\
+    "/sys/class/leds/torch-light0/brightness" }
+#define FLASH_PATH_SECOND_CANDIDATES {\
+    "/sys/class/leds/led:torch_1/brightness",\
+    "/sys/class/leds/torch-light1/brightness" }
 #endif
 
 volatile uint32_t gCamHal3LogLevel = 4;
 
 namespace qcamera {
+
+#ifndef DEVICE_X2
+/*===========================================================================
+ * FUNCTION   : openFlashNode
+ *
+ * DESCRIPTION: Open the brightness node of one of the two flash LEDs. The
+ *              classdev name differs between kernels, so every candidate is
+ *              probed in turn and the first writable one is used.
+ *
+ * PARAMETERS :
+ *   @ledIndex : 0 for the first LED, 1 for the second one.
+ *
+ * RETURN     :
+ *   >= 0      : file descriptor of the flash node
+ *   -1        : no writable node found
+ *==========================================================================*/
+static int openFlashNode(int ledIndex)
+{
+    static const char *firstPaths[]  = FLASH_PATH_FIRST_CANDIDATES;
+    static const char *secondPaths[] = FLASH_PATH_SECOND_CANDIDATES;
+    const char *const *paths = (ledIndex == 0) ? firstPaths : secondPaths;
+    size_t numPaths = (ledIndex == 0) ?
+            (sizeof(firstPaths) / sizeof(firstPaths[0])) :
+            (sizeof(secondPaths) / sizeof(secondPaths[0]));
+
+    for (size_t i = 0; i < numPaths; i++) {
+        if (access(paths[i], R_OK | W_OK) != 0) {
+            LOGD("flash node '%s' is not writable, trying next", paths[i]);
+            continue;
+        }
+        int fd = open(paths[i], O_RDWR);
+        if (fd >= 0) {
+            LOGD("flash node '%s' opened for led %d", paths[i], ledIndex);
+            return fd;
+        }
+        LOGE("Unable to open node '%s'", paths[i]);
+    }
+
+    LOGE("No writable flash node found for led %d", ledIndex);
+    return -1;
+}
+#endif
 
 /*===========================================================================
  * FUNCTION   : getInstance
@@ -179,24 +234,40 @@ int32_t QCameraFlash::initFlash(const int camera_id)
         LOGD("First flash led is already inited for camera id: %d",
                 camera_id);
     } else {
+#ifdef DEVICE_X2
         m_flashFds[camera_id].first = open(FLASH_PATH_FIRST, O_RDWR);
         if (m_flashFds[camera_id].first < 0) {
-            LOGE("Unable to open node '%s'",
-                    FLASH_PATH_FIRST);
+            LOGE("Unable to open node '%s'", FLASH_PATH_FIRST);
             retVal = -EBUSY;
         }
+#else
+        m_flashFds[camera_id].first = openFlashNode(0);
+        if (m_flashFds[camera_id].first < 0) {
+            retVal = -EBUSY;
+        }
+#endif
     }
 
     if (m_flashFds[camera_id].second >= 0) {
         LOGD("Second flash led is already inited for camera id: %d",
                 camera_id);
     } else {
+#ifdef DEVICE_X2
         m_flashFds[camera_id].second = open(FLASH_PATH_SECOND, O_RDWR);
         if (m_flashFds[camera_id].second < 0) {
-            LOGE("Unable to open node '%s'",
-                    FLASH_PATH_SECOND);
+            LOGE("Unable to open node '%s'", FLASH_PATH_SECOND);
             retVal = -EBUSY;
         }
+#else
+        m_flashFds[camera_id].second = openFlashNode(1);
+        if (m_flashFds[camera_id].second < 0) {
+            /* A single-LED board must still get a working torch, so only
+             * report failure when neither LED could be opened. */
+            if (m_flashFds[camera_id].first < 0) {
+                retVal = -EBUSY;
+            }
+        }
+#endif
     }
 
     /* wait for PMIC to init */

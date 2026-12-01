@@ -1,1 +1,7 @@
 allow hal_camera_default camera_data_file:sock_file write;
+
+# setTorchMode() is implemented inside the HAL by writing the LED classdev
+# brightness node directly (QCameraFlash::openFlashNode), bypassing the
+# mm-camera daemon.  Those nodes are labelled sysfs_leds in file_contexts.
+allow hal_camera_default sysfs_leds:dir search;
+allow hal_camera_default sysfs_leds:file rw_file_perms;

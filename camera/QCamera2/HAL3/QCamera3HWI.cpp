@@ -107,6 +107,16 @@ namespace qcamera {
 
 cam_capability_t *gCamCapability[MM_CAMERA_MAX_NUM_SENSORS];
 const camera_metadata_t *gStaticMetadata[MM_CAMERA_MAX_NUM_SENSORS];
+
+/* ANDROID_FLASH_MODE is a request-only key, but the daemon does not echo it
+ * back through CAM_INTF_META_FLASH_MODE.  AOSP Camera2 nevertheless reads it
+ * from the capture result when it builds the EXIF block (ExifUtil.java:166,
+ * result.get(CaptureResult.FLASH_MODE)) and throws a NullPointerException on
+ * the unboxing when the key is absent, which crashes the camera right after a
+ * capture.  Remember the last requested value per camera and replay it into
+ * the result metadata. */
+uint8_t gLastFlashMode[MM_CAMERA_MAX_NUM_SENSORS] = { ANDROID_FLASH_MODE_OFF };
+
 extern pthread_mutex_t gCamLock;
 volatile uint32_t gCamHal3LogLevel = 1;
 extern uint8_t gNumCameraSessions;
@@ -212,7 +222,12 @@ const QCamera3HardwareInterface::QCameraMap<
         camera_metadata_enum_android_flash_mode_t,
         cam_flash_mode_t> QCamera3HardwareInterface::FLASH_MODES_MAP[] = {
     { ANDROID_FLASH_MODE_OFF,    CAM_FLASH_MODE_OFF  },
-    { ANDROID_FLASH_MODE_SINGLE, CAM_FLASH_MODE_SINGLE },
+    /* ANDROID_FLASH_MODE_SINGLE means "fire the flash once for the still
+     * capture", i.e. what the 2.11 mm-camera AEC calls CAM_FLASH_MODE_ON.
+     * CAM_FLASH_MODE_SINGLE exists in cam_types.h but the daemon does not act
+     * on it: the AEC never runs its preflash sequence, so a capture with the
+     * flash enabled is silently taken without any strobe. */
+    { ANDROID_FLASH_MODE_SINGLE, CAM_FLASH_MODE_ON   },
     { ANDROID_FLASH_MODE_TORCH,  CAM_FLASH_MODE_TORCH }
 };
 
@@ -4834,22 +4849,35 @@ QCamera3HardwareInterface::translateFromHalMetadata(
         camMetadata.update(ANDROID_FLASH_FIRING_TIME, flashFiringTime, 1);
     }
 
-    IF_META_AVAILABLE(int32_t, flashState, CAM_INTF_META_FLASH_STATE, metadata) {
-        if (0 <= *flashState) {
-            uint8_t fwk_flashState = (uint8_t) *flashState;
-            if (!gCamCapability[mCameraId]->flash_available) {
-                fwk_flashState = ANDROID_FLASH_STATE_UNAVAILABLE;
-            }
-            camMetadata.update(ANDROID_FLASH_STATE, &fwk_flashState, 1);
-        }
-    }
+    /* ANDROID_FLASH_STATE / ANDROID_FLASH_MODE must always be present in the
+     * result metadata.  AOSP Camera2 reads FLASH_MODE unconditionally while
+     * building the EXIF block (ExifUtil.java:166) and crashes with a
+     * NullPointerException on the Integer unboxing when the key is missing,
+     * so never leave a hole here: start from the last requested value and let
+     * the daemon override it when it actually reports something usable. */
+    {
+        uint8_t fwk_flashState = ANDROID_FLASH_STATE_READY;
+        uint8_t fwk_flashMode = gLastFlashMode[mCameraId];
 
-    IF_META_AVAILABLE(uint32_t, flashMode, CAM_INTF_META_FLASH_MODE, metadata) {
-        int val = lookupFwkName(FLASH_MODES_MAP, METADATA_MAP_SIZE(FLASH_MODES_MAP), *flashMode);
-        if (NAME_NOT_FOUND != val) {
-            uint8_t fwk_flashMode = (uint8_t)val;
-            camMetadata.update(ANDROID_FLASH_MODE, &fwk_flashMode, 1);
+        IF_META_AVAILABLE(int32_t, flashState, CAM_INTF_META_FLASH_STATE, metadata) {
+            if (0 <= *flashState) {
+                fwk_flashState = (uint8_t) *flashState;
+            }
         }
+        IF_META_AVAILABLE(uint32_t, flashMode, CAM_INTF_META_FLASH_MODE, metadata) {
+            int val = lookupFwkName(FLASH_MODES_MAP, METADATA_MAP_SIZE(FLASH_MODES_MAP),
+                    *flashMode);
+            if (NAME_NOT_FOUND != val) {
+                fwk_flashMode = (uint8_t)val;
+            }
+        }
+
+        if (!gCamCapability[mCameraId]->flash_available) {
+            fwk_flashState = ANDROID_FLASH_STATE_UNAVAILABLE;
+            fwk_flashMode = ANDROID_FLASH_MODE_OFF;
+        }
+        camMetadata.update(ANDROID_FLASH_STATE, &fwk_flashState, 1);
+        camMetadata.update(ANDROID_FLASH_MODE, &fwk_flashMode, 1);
     }
 
     IF_META_AVAILABLE(uint32_t, hotPixelMode, CAM_INTF_META_HOTPIXEL_MODE, metadata) {
@@ -8954,6 +8982,8 @@ int QCamera3HardwareInterface::translateToHalMetadata
     }
 
     if (frame_settings.exists(ANDROID_FLASH_MODE)) {
+        gLastFlashMode[mCameraId] =
+            frame_settings.find(ANDROID_FLASH_MODE).data.u8[0];
         int32_t respectFlashMode = 1;
         if (frame_settings.exists(ANDROID_CONTROL_AE_MODE)) {
             uint8_t fwk_aeMode =
