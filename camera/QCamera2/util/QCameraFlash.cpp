@@ -528,6 +528,11 @@ int32_t QCameraFlash::reserveFlashForCamera(const int camera_id)
         if (m_flashOn[camera_id]) {
             setFlashMode(camera_id, false, LED_DUAL);
             deinitFlash(camera_id);
+        } else if (camera_id != 0 && m_flashOn[0]) {
+            /* There is only one flash LED on this board and it belongs to the
+             * back camera; a torch left burning by it must not stay on while
+             * another camera streams. */
+            setFlashMode(0, false, LED_FIRST);
         }
         m_cameraOpen[camera_id] = true;
 
@@ -578,6 +583,11 @@ int32_t QCameraFlash::releaseFlashFromCamera(const int camera_id)
                 camera_id);
     } else {
         m_cameraOpen[camera_id] = false;
+
+        /* A closed camera must not leave the LED burning. */
+        if (m_flashOn[camera_id]) {
+            setFlashMode(camera_id, false, LED_DUAL);
+        }
 
         if (m_callbacks == NULL ||
                 m_callbacks->torch_mode_status_change == NULL) {
