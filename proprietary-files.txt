@@ -154,6 +154,7 @@ vendor/lib/libmmcamera_tuning_lookup.so|24f0477cf3fbbd668ad475623740f61cd8f46ca3
 
 # Camera - JPEG / QOMX
 vendor/lib/libjpegdhw.so|1e1d87cf6b85978482000c1bc4f07d2f18a83a21
+vendor/lib/libjpegdmahw.so|9e31748ccf64aab1862c77dd41d28d64eb860738
 vendor/lib/libjpegehw.so|86fd4c529a431f207b1a1dd0de8bddb80a6373a0
 vendor/lib/libmmjpeg.so|9a502519441fd45a2cafc4c6b3603eb393ed6ccb
 vendor/lib/libmmqjpeg_codec.so|e39ced5da1a865eae4f93d8cfec6f88040bfe445
