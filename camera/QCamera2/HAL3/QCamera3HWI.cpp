@@ -8949,30 +8949,21 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
         LOGD("precaptureTrigger: %d precaptureTriggerID: %d",
                 aecTrigger.trigger, aecTrigger.trigger_id);
-    } else if (gLastFlashMode[mCameraId] != ANDROID_FLASH_MODE_OFF) {
-        /* A still capture with the flash enabled needs the AEC to run its
-         * preflash sequence, and the 2.11 AEC only enters it on an explicit
-         * AE precapture trigger.  AOSP Camera2 requests
-         * ANDROID_FLASH_MODE_SINGLE with ANDROID_CONTROL_AE_MODE_ON and never
-         * sends the trigger itself, so without one the LED stays dark and the
-         * capture is just a normal exposure (AEC sits at preCap=0).  Make up
-         * the trigger for still-capture requests only; doing it for preview
-         * would strobe continuously. */
-        bool isStillCapture = false;
-        if (frame_settings.exists(ANDROID_CONTROL_CAPTURE_INTENT)) {
-            isStillCapture =
-                (frame_settings.find(ANDROID_CONTROL_CAPTURE_INTENT).data.u8[0] ==
-                 ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE);
-        }
-        if (isStillCapture) {
-            aecTrigger.trigger = CAM_AEC_TRIGGER_START;
-            aecTrigger.trigger_id = 0;
-            if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata,
-                    CAM_INTF_META_AEC_PRECAPTURE_TRIGGER, aecTrigger)) {
-                rc = BAD_VALUE;
-            }
-            LOGD("precaptureTrigger: injected START for flash capture");
-        }
+    }
+
+    /* msm_flash_init() rejects every libflash_pmic.so available for this board,
+     * so the preflash the daemon runs for a flash still-capture never reaches
+     * the LED driver and the picture is taken in the dark.  Drive the strobe
+     * classdev from here instead, on the still-capture request only (the App
+     * runs its own AE precapture sequence; AE state is left untouched).  The
+     * LED stays on for the exposure window and fireStrobe() switches it off on
+     * a helper thread. */
+    if (gLastFlashMode[mCameraId] == ANDROID_FLASH_MODE_SINGLE &&
+        frame_settings.exists(ANDROID_CONTROL_CAPTURE_INTENT) &&
+        frame_settings.find(ANDROID_CONTROL_CAPTURE_INTENT).data.u8[0] ==
+        ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
+        LOGD("strobe for flash still capture");
+        QCameraFlash::getInstance().fireStrobe(mCameraId, 400, 400);
     }
 
     /* af_trigger may arrive without a trigger id (see the note above) */
@@ -9010,8 +9001,8 @@ int QCamera3HardwareInterface::translateToHalMetadata
     }
 
     if (frame_settings.exists(ANDROID_FLASH_MODE)) {
-        gLastFlashMode[mCameraId] =
-            frame_settings.find(ANDROID_FLASH_MODE).data.u8[0];
+        uint8_t reqFlashMode = frame_settings.find(ANDROID_FLASH_MODE).data.u8[0];
+        gLastFlashMode[mCameraId] = reqFlashMode;
         int32_t respectFlashMode = 1;
         if (frame_settings.exists(ANDROID_CONTROL_AE_MODE)) {
             uint8_t fwk_aeMode =
@@ -9030,6 +9021,17 @@ int QCamera3HardwareInterface::translateToHalMetadata
                 uint8_t flashMode = (uint8_t)val;
                 if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_PARM_LED_MODE, flashMode)) {
                     rc = BAD_VALUE;
+                }
+                /* msm_flash_init() rejects every libflash_pmic.so available for
+                 * this board, so a LED mode handed to the daemon never reaches
+                 * the kernel flash driver.  The video torch is a plain
+                 * continuous LED, so drive the torch classdev from here.
+                 * SINGLE is left alone: still captures are served by the
+                 * strobe in the precapture path above. */
+                if (flashMode == CAM_FLASH_MODE_TORCH) {
+                    QCameraFlash::getInstance().setFlashMode(mCameraId, true, LED_FIRST);
+                } else if (flashMode == CAM_FLASH_MODE_OFF) {
+                    QCameraFlash::getInstance().setFlashMode(mCameraId, false, LED_FIRST);
                 }
             }
         }

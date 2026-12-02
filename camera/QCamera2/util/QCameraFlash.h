@@ -58,6 +58,7 @@ public:
     int32_t deinitFlash(const int camera_id);
     int32_t reserveFlashForCamera(const int camera_id);
     int32_t releaseFlashFromCamera(const int camera_id);
+    int32_t fireStrobe(const int camera_id, int brightness, int durationMs);
 
 private:
     QCameraFlash();
@@ -69,6 +70,7 @@ private:
     std::pair <int32_t,int32_t> m_flashFds[MM_CAMERA_MAX_NUM_SENSORS];
     bool m_flashOn[MM_CAMERA_MAX_NUM_SENSORS];
     bool m_cameraOpen[MM_CAMERA_MAX_NUM_SENSORS];
+    int32_t m_strobeFd[MM_CAMERA_MAX_NUM_SENSORS];
 };
 
 }; // namespace qcamera

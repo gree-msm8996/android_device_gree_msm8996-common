@@ -47,6 +47,7 @@
 #include "QCamera2HWI.h"
 #include "QCameraParameters.h"
 #include "QCameraTrace.h"
+#include "util/QCameraFlash.h"
 
 extern "C" {
 #include "mm_camera_dbg.h"
@@ -9644,6 +9645,12 @@ int32_t QCameraParameters::updateFlash(bool commitSettings)
             return BAD_VALUE;
         }
         mFlashDaemonValue = value;
+        /* msm_flash_init() rejects every libflash_pmic.so available for this
+         * board, so a LED mode sent to the daemon never reaches the kernel
+         * flash driver.  The video-light request still has to turn the LED
+         * on, so drive the torch classdev from the HAL directly. */
+        qcamera::QCameraFlash::getInstance().setFlashMode(0,
+                value != CAM_FLASH_MODE_OFF, qcamera::LED_FIRST);
     } else {
         rc = NO_ERROR;
     }

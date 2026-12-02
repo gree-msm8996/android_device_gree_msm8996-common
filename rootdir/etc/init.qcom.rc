@@ -262,6 +262,11 @@ on boot
     chmod 0666 /sys/class/leds/led:torch_0/brightness
     chmod 0666 /sys/class/leds/led:torch_1/brightness
     chmod 0666 /sys/class/leds/led:switch/brightness
+    # Strobe (still-capture flash) nodes default to 0644 root; the camera HAL
+    # drives them directly because the 2.11 flash daemon has no working flash
+    # driver on this board.
+    chmod 0666 /sys/class/leds/led:flash_0/brightness
+    chmod 0666 /sys/class/leds/led:flash_1/brightness
 
     # Graphic node permissions
     chown system graphics /sys/class/graphics/fb0/idle_time

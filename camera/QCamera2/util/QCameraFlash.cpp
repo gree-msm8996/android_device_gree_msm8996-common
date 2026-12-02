@@ -33,6 +33,8 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <mutex>
+#include <thread>
 #include <media/msm_cam_sensor.h>
 
 // Camera dependencies
@@ -44,6 +46,17 @@ extern "C" {
 }
 
 #define STRING_LENGTH_OF_64_BIT_NUMBER 21
+
+/* The strobe brightness node of the PMIC flash LED. It carries much more
+ * current than the torch nodes above, which is what a still-capture strobe
+ * wants; fall back to the torch node if the flash classdev is not writable. */
+#define STROBE_PATH_CANDIDATES {\
+    "/sys/class/leds/led:flash_0/brightness",\
+    "/sys/devices/soc/soc:qcom,camera-flash/led:flash_0/brightness",\
+    "/sys/class/leds/led:torch_0/brightness",\
+    "/sys/class/leds/torch-light0/brightness" }
+
+static std::mutex gStrobeMutex;
 
 #ifdef DEVICE_X2
 #define FLASH_PATH_FIRST "/sys/devices/soc/soc:qcom,camera-flash/flashled1"
@@ -142,6 +155,7 @@ QCameraFlash::QCameraFlash() : m_callbacks(NULL)
     for (int pos = 0; pos < MM_CAMERA_MAX_NUM_SENSORS; pos++) {
         m_flashFds[pos].first = -1;
         m_flashFds[pos].second = -1;
+        m_strobeFd[pos] = -1;
     }
 }
 
@@ -314,6 +328,15 @@ int32_t QCameraFlash::setFlashMode(const int camera_id, const bool mode, flashLe
         return retVal;
     }
 
+#ifndef DEVICE_X2
+    /* initFlash() is only called from the HAL1 factory, which a camera2-only
+     * client never enters, so a HAL3 torch request would find no fd here.
+     * Open the LED classdev on first use instead. */
+    if (m_flashFds[camera_id].first < 0) {
+        m_flashFds[camera_id].first = openFlashNode(0);
+    }
+#endif
+
     if (led == LED_FIRST || led == LED_DUAL) {
         if (m_flashFds[camera_id].first < 0) {
             LOGE("called for uninited first flash: %d", camera_id);
@@ -356,6 +379,81 @@ int32_t QCameraFlash::setFlashMode(const int camera_id, const bool mode, flashLe
         }
     }
     return retVal;
+}
+
+/*===========================================================================
+ * FUNCTION   : fireStrobe
+ *
+ * DESCRIPTION: Drive the still-capture strobe through the LED classdev
+ *              directly. On this board the 2.11 daemon never reaches the
+ *              kernel flash driver (msm_flash_init rejects the driver type
+ *              every libflash_pmic.so we have reports), so the AEC preflash
+ *              cannot light the LED itself. The HAL still knows exactly when
+ *              a flash still-capture is submitted, so light the LED here and
+ *              switch it off again on a helper thread after the capture
+ *              window has passed.
+ *
+ * PARAMETERS :
+ *   @camera_id  : camera id issuing the strobe
+ *   @brightness : brightness value in mA written to the flash classdev
+ *   @durationMs : how long the LED stays lit
+ *
+ * RETURN     : none (best effort; failures are only logged)
+ *==========================================================================*/
+int32_t QCameraFlash::fireStrobe(const int camera_id, int brightness, int durationMs)
+{
+    if (camera_id < 0 || camera_id >= MM_CAMERA_MAX_NUM_SENSORS) {
+        return -EINVAL;
+    }
+
+    std::lock_guard<std::mutex> lock(gStrobeMutex);
+
+    if (m_strobeFd[camera_id] < 0) {
+        static const char *paths[] = STROBE_PATH_CANDIDATES;
+        for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+            if (access(paths[i], R_OK | W_OK) != 0) {
+                LOGD("strobe node '%s' is not writable, trying next", paths[i]);
+                continue;
+            }
+            m_strobeFd[camera_id] = open(paths[i], O_RDWR);
+            if (m_strobeFd[camera_id] >= 0) {
+                LOGD("strobe node '%s' opened for camera %d", paths[i], camera_id);
+                break;
+            }
+        }
+        if (m_strobeFd[camera_id] < 0) {
+            LOGE("no writable strobe node found for camera %d", camera_id);
+            return -EINVAL;
+        }
+    }
+
+    if (brightness <= 0) {
+        brightness = 300;
+    }
+    if (durationMs <= 0) {
+        durationMs = 400;
+    }
+
+    char buffer[16];
+    int bytes = snprintf(buffer, sizeof(buffer), "%d", brightness);
+    if (write(m_strobeFd[camera_id], buffer, (size_t)bytes) <= 0) {
+        LOGE("strobe brightness write failed for camera %d", camera_id);
+        return -EIO;
+    }
+    LOGD("strobe fired: camera %d brightness %d for %d ms",
+            camera_id, brightness, durationMs);
+
+    int fd = m_strobeFd[camera_id];
+    std::thread([fd, durationMs]() {
+        usleep(durationMs * 1000);
+        if (write(fd, "0", 1) <= 0) {
+            LOGE("strobe off write failed");
+        } else {
+            LOGD("strobe off");
+        }
+    }).detach();
+
+    return NO_ERROR;
 }
 
 /*===========================================================================
