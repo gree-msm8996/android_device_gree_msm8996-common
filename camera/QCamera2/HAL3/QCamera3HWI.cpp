@@ -52,6 +52,7 @@
 #include "QCamera3VendorTags.h"
 #include <cutils/properties.h>
 #include <dlfcn.h>
+#include <signal.h>
 
 #include <binder/Parcel.h>
 #include <binder/IServiceManager.h>
@@ -59,6 +60,24 @@
 #include <QServiceUtils.h>
 
 using namespace android;
+
+/* This HAL runs inside android.hardware.camera.provider@2.4-service. A SIGPIPE
+ * raised by any socket write in that process (mm-camera-interface towards
+ * mm-qcamera-daemon, mm-jpeg-interface, the libjpeg blob, the thermal client)
+ * has the default disposition of terminating the process, so cameraserver loses
+ * every camera until init respawns the provider -- the user just sees "cannot
+ * connect to camera". The daemon closes a session socket while HAL threads
+ * (stream teardown, offline reprocess) can still be sending on that fd, so this
+ * happens during normal use, not only on errors.
+ *
+ * Ignore the signal process-wide and let the offending write fail with EPIPE:
+ * the callers already treat a short/failed send as an error. It has to be done
+ * here, from a library constructor, because the provider can already die during
+ * its startup camera enumeration, long before any camera device is opened. */
+static void __attribute__((constructor)) qcamera_ignore_sigpipe()
+{
+    signal(SIGPIPE, SIG_IGN);
+}
 
 namespace qcamera {
 
