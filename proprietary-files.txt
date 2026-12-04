@@ -153,9 +153,9 @@ vendor/lib/libjpegehw.so|d43ec68b79d65d701d2e7c1236441523152774db
 vendor/lib/libmmjpeg.so|60f9a362293df96a1c560df2135508ee55f74c72
 vendor/lib/libmmqjpeg_codec.so|0706edcfa1845dc8c61bd2473f03b37d2f1a16af
 vendor/lib/libmmqjpegdma.so|9d1f517539534b2f0c38e48a675f8dc821b8aa9c
-vendor/lib/libqomx_jpegdec.so|ce234ef418103a2756fce4cc51cfbf02c0c527f5
-vendor/lib/libqomx_jpegenc.so|56e2727b8412c7add3237336b5022602dfd0aaef
-vendor/lib/libqomx_jpegenc_pipe.so|5c0dda9b0f7990c8a307b61ddfb0d2e322fc1c74
+vendor/lib/libqomx_jpegdec.so|a9778ff11745feba7bdb77ddf9257e3d78f2534f
+vendor/lib/libqomx_jpegenc.so|efbc3b6354ba04549d8a6bf072d3fac72a17cb96
+vendor/lib/libqomx_jpegenc_pipe.so|c1bf4c20de69bad12288d2091736e2ce28648a88
 
 # Camera - ISP sub-modules
 vendor/lib/libmmcamera_isp_abf47.so|74d669b83012a4e0cd363524064156081b3cc028
