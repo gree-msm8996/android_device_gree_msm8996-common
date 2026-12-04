@@ -150,17 +150,17 @@ BOARD_CACHEIMAGE_PARTITION_SIZE := 402653184
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 67108864
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 3221225472
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 58846064640
-BOARD_VENDORIMAGE_PARTITION_SIZE := 872415232
+BOARD_VENDORIMAGE_PARTITION_SIZE := 872415232  # xiaomi msm8996 default; g0245d overrides
 BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_FLASH_BLOCK_SIZE := 262144 # (BOARD_KERNEL_PAGESIZE * 64)
 BOARD_ROOT_EXTRA_SYMLINKS := \
     /vendor/dsp:/dsp \
     /vendor/firmware_mnt:/firmware \
     /vendor/bt_firmware:/bt_firmware
-# G0245D is system-as-vendor (no vendor/cust partition): vendor files
-# install into system/vendor. Keep the build default (system/vendor) so the
-# lineage sepolicy vendor dirs are compiled in (prebuilt-vendor-sepolicy mode
-# would drop the hal_lineage_livedisplay_sysfs type declaration).
+# g0245d now builds a REAL vendor partition (sde37, 2026-12-04; see
+# device/gree/g0245d/BoardConfig.mk). TARGET_COPY_OUT_VENDOR auto-switches to
+# "vendor" when a vendor image is defined, so vendor files land in vendor.img
+# and the build puts the /system/vendor -> /vendor symlink into system.img.
 TARGET_USES_MKE2FS := true
 
 # /persist must be a REAL rootfs directory, not a symlink: sensors.qcom

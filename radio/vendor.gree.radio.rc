@@ -71,7 +71,7 @@ on property:persist.radio.multisim.config=dsds
 # NOTE: an `override` replaces the *whole* service definition, so the body has
 # to be repeated verbatim -- dropping `socket ims_datad` below is what makes
 # imsdatadaemon die with "CANNOT get datad control socket".
-service vendor.cnd /system/vendor/bin/cnd
+service vendor.cnd /vendor/bin/cnd
     override
     class main
     user system
@@ -88,7 +88,7 @@ service vendor.cnd /system/vendor/bin/cnd
 # ipacm itself works here: it gets the rmnet_data0 netlink events, creates the
 # WAN iface, installs the IPv4 default DL filter rules and the
 # ipa_dflt_wan_rt routing rules, and deletes them on link down.
-service vendor.ipacm /system/vendor/bin/ipacm
+service vendor.ipacm /vendor/bin/ipacm
     override
     class late_start
     user radio
