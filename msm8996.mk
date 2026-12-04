@@ -158,8 +158,41 @@ PRODUCT_PACKAGES += \
     libqomx_core \
     libshim_mutex
 
+# libmmcamera2_q3a_core.so is a *patched* blob.  awb_bayer_algo_execute divides
+# by sum(weight_i * cluster_count_i) at 0x24880 and 0x248ca without checking the
+# divisor, while the only guard before it (0x247dc, "sum of the four cluster
+# counts > 0") does not cover it.  When the AWB illuminance gate rejects every
+# cluster the weights are all zero, the counts are not, and the integer divide
+# raises SIGFPE in the CAM_AECAWB thread:
+#   tgkill <- __aeabi_idiv0+8 <- 0x24881 <- awb_bayer_algo_execute+352
+#   <- awb_core_process+32 <- awb_process+54 <- stats_modules
+# The daemon dies and the camera reports "cannot connect to camera".  The front
+# ov8856 hits it every time indoors because all four clusters are either blown
+# out (day y_ave=255) or too dark (f 66, a 141), so weight_total is 0 for all of
+# them; the AWB log says so directly:
+#   AWB: day/f/a/h-cluster (rg,bg,cnt,weight_distance,weight_illuminance,
+#        weight_total, y_ave)=(0.997229,0.997229,349,1,0,0,255) ...
+#   AWB: A/F/Day cluster combined weight is 0!
+#   AWB: NO VALID STATS COLLECTED; History is Full; Not low light condition
+# The AWB tuning data itself is NOT missing - the 16-point reference grid, the
+# lowlight adjust table (-100.0/-100.0/0) and final WB gains all load and are
+# used normally, so supplying another chromatix cannot fix this.
+# work/front-cam-ov8856/patch_q3a_awb_guard.py rewrites the 14-byte guard at
+# 0x247dc into "W(day) * count(day) != 0", which is a sufficient condition for
+# the divisor to be > 0, and otherwise branches to the blob's own
+# "no data this frame" exit at 0x24f1a (movs r0,#0; add sp,#548; vpop; pop pc),
+# i.e. AWB keeps the previous white balance instead of crashing.  Nothing else
+# is touched.
+#   source:    vendor/gree/msm8996-common/proprietary/vendor/lib/
+#              libmmcamera2_q3a_core.so (sha1 92380218f4642986f6b60428743d4d181fc9c6f6)
+#   patcher:   work/front-cam-ov8856/patch_q3a_awb_guard.py
+#   result:    sha1 3f33bb8c48ce0c13c623f0c108640f3f575c5933
+# Because it replaces a stock blob under the same destination, the stock entry
+# is removed from proprietary-files.txt (127) and g0245d/msm8996-common-vendor.mk
+# (256); otherwise the two copies race and the extracted one may win.
 PRODUCT_COPY_FILES += \
-    device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon
+    device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon \
+    device/gree/msm8996-common/camera_blobs/libmmcamera2_q3a_core.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_q3a_core.so
 
 # CNE
 PRODUCT_PACKAGES += \
