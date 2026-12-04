@@ -158,7 +158,13 @@ int mm_camera_socket_sendmsg(
       }
     }
 
-    return sendmsg(fd, &(msgh), 0);
+    /* MSG_NOSIGNAL: the daemon closes the session socket as soon as it tears
+     * a session down, while HAL threads (channel stop, offline reprocess,
+     * JPEG) can still be sending on that fd. Without MSG_NOSIGNAL the write
+     * raises SIGPIPE whose default disposition terminates the whole camera
+     * provider process, taking every camera down with it. Ask for -EPIPE
+     * on the failing call instead so the caller sees a plain error. */
+    return sendmsg(fd, &(msgh), MSG_NOSIGNAL);
 }
 
 /*===========================================================================
@@ -221,7 +227,13 @@ int mm_camera_socket_bundle_sendmsg(
       }
     }
 
-    return sendmsg(fd, &(msgh), 0);
+    /* MSG_NOSIGNAL: the daemon closes the session socket as soon as it tears
+     * a session down, while HAL threads (channel stop, offline reprocess,
+     * JPEG) can still be sending on that fd. Without MSG_NOSIGNAL the write
+     * raises SIGPIPE whose default disposition terminates the whole camera
+     * provider process, taking every camera down with it. Ask for -EPIPE
+     * on the failing call instead so the caller sees a plain error. */
+    return sendmsg(fd, &(msgh), MSG_NOSIGNAL);
 }
 
 /*===========================================================================
