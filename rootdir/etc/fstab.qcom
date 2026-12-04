@@ -2,9 +2,9 @@
 # The filesystem that contains the filesystem e2fsck binary (typically /system) cannot
 # specify 'check', and must come before any filesystems that do specify 'check'
 
-# NOTE: /system partition is early-mounted and the fstab entry is specified in device tree (duplicated below for recovery image purposes only):
-#       /proc/device-tree/firmware/android/fstab/system
-# gree G0245D has no separate vendor/cust partition: system-as-vendor.
+# NOTE: /system and /vendor partitions are early-mounted via the boot-ramdisk
+# fstab (first_stage_mount), so both entries below are recoveryonly here.
+# gree G0245D: vendor = GPT entry 37 (sde37), carved from last_parti 2026-12-04.
 
 #<src>                                       <mnt_point>        <type>  <mnt_flags and options>                                     <fs_mgr_flags>
 /dev/block/bootdevice/by-name/boot           /boot              emmc    defaults                                                    recoveryonly
@@ -14,6 +14,7 @@
 /dev/block/bootdevice/by-name/userdata       /data              f2fs    nosuid,nodev,noatime,data_flush                             wait
 /dev/block/bootdevice/by-name/userdata       /data              ext4    nosuid,nodev,noatime,barrier=1,noauto_da_alloc              wait,formattable
 /dev/block/bootdevice/by-name/system         /system            ext4    ro,barrier=1                                                wait,recoveryonly
+/dev/block/bootdevice/by-name/vendor         /vendor            ext4    ro,barrier=1                                                wait,recoveryonly
 /dev/block/bootdevice/by-name/persist        /mnt/vendor/persist     ext4    nosuid,nodev,noatime,barrier=1                                                                    wait
 /dev/block/bootdevice/by-name/dsp            /vendor/dsp             ext4    ro,nosuid,nodev,barrier=1,context=u:object_r:adsprpcd_file:s0                                     wait
 /dev/block/bootdevice/by-name/modem          /vendor/firmware_mnt    vfat    ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0      wait
