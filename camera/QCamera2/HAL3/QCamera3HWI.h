@@ -1,4 +1,4 @@
-/* Copyright (c) 2012-2016, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2012-2015, The Linux Foundataion. All rights reserved.
 *
 * Redistribution and use in source and binary forms, with or without
 * modification, are permitted provided that the following conditions are
@@ -30,29 +30,28 @@
 #ifndef __QCAMERA3HARDWAREINTERFACE_H__
 #define __QCAMERA3HARDWAREINTERFACE_H__
 
-// System dependencies
-#include <CameraMetadata.h>
 #include <pthread.h>
-#include <utils/KeyedVector.h>
 #include <utils/List.h>
-
-// Camera dependencies
-#include "hardware/camera3.h"
+#include <utils/KeyedVector.h>
+#include <hardware/camera3.h>
+// Vendor 侧 CameraMetadata：android::CameraMetadata 的实现在 system-only 的
+// libcamera_client 里，/vendor 下的 HAL 不能链接它（VNDK 不给这个库）。
+// HIDL camera common helper 提供了 API 等价的实现，静态库形式，vendor 可用。
+// 这是 CAF LA.HB 原树迁移到 Treble 分区唯一必须做的源码级替换。
+#include <CameraMetadata.h>
+#include "QCameraTrace.h"
+#include "QCamera3HALHeader.h"
 #include "QCamera3Channel.h"
 #include "QCamera3CropRegionMapper.h"
-#include "QCamera3HALHeader.h"
-#include "QCamera3Mem.h"
 #include "QCameraPerf.h"
-#include "QCameraCommon.h"
 
 extern "C" {
-#include "mm_camera_interface.h"
-#include "mm_jpeg_interface.h"
+#include <mm_camera_interface.h>
+#include <mm_jpeg_interface.h>
 }
 
-using ::android::hardware::camera::common::V1_0::helper::CameraMetadata;
 using namespace android;
-
+using ::android::hardware::camera::common::V1_0::helper::CameraMetadata;
 
 namespace qcamera {
 
@@ -94,38 +93,10 @@ typedef struct {
     QCamera3ProcessingChannel *channel;
 } stream_info_t;
 
-typedef struct {
-    // Stream handle
-    camera3_stream_t *stream;
-    // Buffer handle
-    buffer_handle_t *buffer;
-} PendingBufferInfo;
-
-typedef struct {
-    // Frame number corresponding to request
-    uint32_t frame_number;
-    // Time when request queued into system
-    nsecs_t timestamp;
-    List<PendingBufferInfo> mPendingBufferList;
-} PendingBuffersInRequest;
-
-class PendingBuffersMap {
-public:
-    // Number of outstanding buffers at flush
-    uint32_t numPendingBufsAtFlush;
-    // List of pending buffers per request
-    List<PendingBuffersInRequest> mPendingBuffersInRequest;
-    uint32_t get_num_overall_buffers();
-    void removeBuf(buffer_handle_t *buffer);
-};
-
-
 class QCamera3HardwareInterface {
 public:
     /* static variable and functions accessed by camera service */
     static camera3_device_ops_t mCameraOps;
-    //Id of each session in bundle/link
-    static uint32_t sessionId[MM_CAMERA_MAX_NUM_SENSORS];
     static int initialize(const struct camera3_device *,
                 const camera3_callback_ops_t *callback_ops);
     static int configure_streams(const struct camera3_device *,
@@ -165,7 +136,8 @@ public:
     static void convertFromRegions(cam_area_t &roi, const camera_metadata_t *settings,
                                    uint32_t tag);
     static bool resetIfNeededROI(cam_area_t* roi, const cam_crop_region_t* scalerCropRegion);
-    static void convertLandmarks(cam_face_landmarks_info_t face, int32_t* landmarks);
+    static void convertLandmarks(cam_face_detection_info_t face, int32_t* landmarks);
+    static int32_t getScalarFormat(int32_t format);
     static int32_t getSensorSensitivity(int32_t iso_mode);
 
     double computeNoiseModelEntryS(int32_t sensitivity);
@@ -173,7 +145,7 @@ public:
 
     static void captureResultCb(mm_camera_super_buf_t *metadata,
                 camera3_stream_buffer_t *buffer, uint32_t frame_number,
-                bool isInputBuffer, void *userdata);
+                void *userdata);
 
     int initialize(const camera3_callback_ops_t *callback_ops);
     int configureStreams(camera3_stream_configuration_t *stream_list);
@@ -201,15 +173,13 @@ public:
     QCamera3ReprocessChannel *addOfflineReprocChannel(const reprocess_config_t &config,
             QCamera3ProcessingChannel *inputChHandle);
     bool needRotationReprocess();
-    bool needJpegExifRotation();
-    bool needReprocess(cam_feature_mask_t postprocess_mask);
+    bool needReprocess(uint32_t postprocess_mask);
     bool needJpegRotation();
     cam_denoise_process_type_t getWaveletDenoiseProcessPlate();
     cam_denoise_process_type_t getTemporalDenoiseProcessPlate();
 
     void captureResultCb(mm_camera_super_buf_t *metadata,
-                camera3_stream_buffer_t *buffer, uint32_t frame_number,
-                bool isInputBuffer);
+                camera3_stream_buffer_t *buffer, uint32_t frame_number);
     cam_dimension_t calcMaxJpegDim();
     bool needOnlineRotation();
     uint32_t getJpegQuality();
@@ -222,12 +192,6 @@ public:
     const char *getEepromVersionInfo();
     const uint32_t *getLdafCalib();
     void get3AVersion(cam_q3a_version_t &swVersion);
-
-    // Get dual camera related info
-    bool isDeviceLinked() {return mIsDeviceLinked;}
-    bool isMainCamera() {return mIsMainCamera;}
-    uint32_t getSensorMountAngle();
-    const cam_related_system_calibration_data_t *getRelatedCalibrationData();
 
     template <typename fwkType, typename halType> struct QCameraMap {
         fwkType fwk_name;
@@ -286,7 +250,6 @@ private:
     int validateStreamDimensions(camera3_stream_configuration_t *streamList);
     int validateStreamRotations(camera3_stream_configuration_t *streamList);
     void deriveMinFrameDuration();
-    void handleBuffersDuringFlushLock(camera3_stream_buffer_t *buffer);
     int32_t handlePendingReprocResults(uint32_t frame_number);
     int64_t getMinFrameDuration(const camera3_capture_request_t *request);
     void handleMetadataWithLock(mm_camera_super_buf_t *metadata_buf,
@@ -295,7 +258,6 @@ private:
             bool free_and_bufdone_meta_buf);
     void handleBufferWithLock(camera3_stream_buffer_t *buffer,
             uint32_t frame_number);
-    void handleInputBufferWithLock(uint32_t frame_number);
     void unblockRequestIfNecessary();
     void dumpMetadataToFile(tuning_params_t &meta, uint32_t &dumpFrameCount,
             bool enabled, const char *type, uint32_t frameNumber);
@@ -317,11 +279,8 @@ private:
     int32_t numOfSizesOnEncoder(const camera3_stream_configuration_t *streamList,
             const cam_dimension_t &maxViewfinderSize);
 
-    void addToPPFeatureMask(int stream_format, uint32_t stream_idx);
     void updateFpsInPreviewBuffer(metadata_buffer_t *metadata, uint32_t frame_number);
-#ifndef USE_HAL_3_3
-    void updateTimeStampInPendingBuffers(uint32_t frameNumber, nsecs_t timestamp);
-#endif
+
     void enablePowerHint();
     void disablePowerHint();
     int32_t dynamicUpdateMetaStreamInfo();
@@ -336,11 +295,6 @@ private:
     void hdrPlusPerfLock(mm_camera_super_buf_t *metadata_buf);
 
     static bool supportBurstCapture(uint32_t cameraId);
-    int32_t setBundleInfo();
-
-    static void setPAAFSupport(cam_feature_mask_t& feature_mask,
-            cam_stream_type_t stream_type,
-            cam_color_filter_arrangement_t filter_arrangement);
 
     camera3_device_t   mCameraDevice;
     uint32_t           mCameraId;
@@ -357,9 +311,6 @@ private:
     QCamera3RawDumpChannel *mRawDumpChannel;
     QCamera3RegularChannel *mDummyBatchChannel;
     QCameraPerfLock m_perfLock;
-    QCameraCommon   mCommon;
-
-    uint32_t mChannelHandle;
 
     void saveExifParams(metadata_buffer_t *metadata);
     mm_jpeg_exif_params_t mExifParams;
@@ -413,12 +364,28 @@ private:
         uint32_t partial_result_cnt;
         uint8_t capture_intent;
         uint8_t fwkCacMode;
-        bool shutter_notified;
     } PendingRequestInfo;
     typedef struct {
         uint32_t frame_number;
         uint32_t stream_ID;
     } PendingFrameDropInfo;
+
+    // Store the Pending buffers for Flushing
+    typedef struct {
+        // Frame number pertaining to the buffer
+        uint32_t frame_number;
+        camera3_stream_t *stream;
+        // Buffer handle
+        buffer_handle_t *buffer;
+
+    } PendingBufferInfo;
+
+    typedef struct {
+        // Total number of buffer requests pending
+        uint32_t num_buffers;
+        // List of pending buffers
+        List<PendingBufferInfo> mPendingBufferList;
+    } PendingBuffersMap;
 
     typedef struct {
         camera3_notify_msg_t notify_msg;
@@ -523,14 +490,6 @@ private:
     uint32_t mSurfaceStridePadding;
 
     State mState;
-    //Dual camera related params
-    bool mIsDeviceLinked;
-    bool mIsMainCamera;
-    uint8_t mLinkedCameraId;
-    QCamera3HeapMemory *m_pRelCamSyncHeap;
-    cam_sync_related_sensors_event_info_t *m_pRelCamSyncBuf;
-    cam_sync_related_sensors_event_info_t m_relCamSyncInfo;
-
 };
 
 }; // namespace qcamera

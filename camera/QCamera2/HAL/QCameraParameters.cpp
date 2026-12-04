@@ -29,29 +29,17 @@
 
 #define LOG_TAG "QCameraParameters"
 
-// To remove
 #include <cutils/properties.h>
-
-// System dependencies
 #include <math.h>
+#include <utils/Errors.h>
+#include <utils/Log.h>
 #include <string.h>
 #include <stdlib.h>
-#include <utils/Errors.h>
-#define SYSINFO_H <SYSTEM_HEADER_PREFIX/sysinfo.h>
-#include SYSINFO_H
-#include "gralloc_priv.h"
-#include "system/graphics.h"
-
-// Camera dependencies
+#include <gralloc_priv.h>
+#include <sys/sysinfo.h>
 #include "QCameraBufferMaps.h"
-#include "QCamera2HWI.h"
 #include "QCameraParameters.h"
-#include "QCameraTrace.h"
-#include "util/QCameraFlash.h"
-
-extern "C" {
-#include "mm_camera_dbg.h"
-}
+#include "QCamera2HWI.h"
 
 #define PI 3.14159265
 #define ASPECT_TOLERANCE 0.001
@@ -207,11 +195,6 @@ const char QCameraParameters::FOCUS_MODE_MANUAL_POSITION[] = "manual";
 const char QCameraParameters::KEY_QC_CACHE_VIDEO_BUFFERS[] = "cache-video-buffers";
 
 const char QCameraParameters::KEY_QC_LONG_SHOT[] = "long-shot";
-const char QCameraParameters::KEY_QC_INITIAL_EXPOSURE_INDEX[] = "initial-exp-index";
-const char QCameraParameters::KEY_QC_INSTANT_AEC[] = "instant-aec";
-const char QCameraParameters::KEY_QC_INSTANT_CAPTURE[] = "instant-capture";
-const char QCameraParameters::KEY_QC_INSTANT_AEC_SUPPORTED_MODES[] = "instant-aec-values";
-const char QCameraParameters::KEY_QC_INSTANT_CAPTURE_SUPPORTED_MODES[] = "instant-capture-values";
 
 // Values for effect settings.
 const char QCameraParameters::EFFECT_EMBOSS[] = "emboss";
@@ -254,10 +237,6 @@ const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12GBRG[] = "bayer-q
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12GRBG[] = "bayer-qcom-12grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12RGGB[] = "bayer-qcom-12rggb";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12BGGR[] = "bayer-qcom-12bggr";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14GBRG[] = "bayer-qcom-14gbrg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14GRBG[] = "bayer-qcom-14grbg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14RGGB[] = "bayer-qcom-14rggb";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14BGGR[] = "bayer-qcom-14bggr";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_8GBRG[] = "bayer-mipi-8gbrg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_8GRBG[] = "bayer-mipi-8grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_8RGGB[] = "bayer-mipi-8rggb";
@@ -270,10 +249,6 @@ const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12GBRG[] = "bayer-m
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12GRBG[] = "bayer-mipi-12grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12RGGB[] = "bayer-mipi-12rggb";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12BGGR[] = "bayer-mipi-12bggr";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14GBRG[] = "bayer-mipi-14gbrg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14GRBG[] = "bayer-mipi-14grbg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14RGGB[] = "bayer-mipi-14rggb";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14BGGR[] = "bayer-mipi-14bggr";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_8GBRG[] = "bayer-ideal-qcom-8gbrg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_8GRBG[] = "bayer-ideal-qcom-8grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_8RGGB[] = "bayer-ideal-qcom-8rggb";
@@ -286,10 +261,6 @@ const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12GBRG[] = "bayer
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12GRBG[] = "bayer-ideal-qcom-12grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12RGGB[] = "bayer-ideal-qcom-12rggb";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12BGGR[] = "bayer-ideal-qcom-12bggr";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14GBRG[] = "bayer-ideal-qcom-14gbrg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14GRBG[] = "bayer-ideal-qcom-14grbg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14RGGB[] = "bayer-ideal-qcom-14rggb";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14BGGR[] = "bayer-ideal-qcom-14bggr";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_8GBRG[] = "bayer-ideal-mipi-8gbrg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_8GRBG[] = "bayer-ideal-mipi-8grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_8RGGB[] = "bayer-ideal-mipi-8rggb";
@@ -302,10 +273,6 @@ const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12GBRG[] = "bayer
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12GRBG[] = "bayer-ideal-mipi-12grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12RGGB[] = "bayer-ideal-mipi-12rggb";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12BGGR[] = "bayer-ideal-mipi-12bggr";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14GBRG[] = "bayer-ideal-mipi-14gbrg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14GRBG[] = "bayer-ideal-mipi-14grbg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14RGGB[] = "bayer-ideal-mipi-14rggb";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14BGGR[] = "bayer-ideal-mipi-14bggr";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN8_8GBRG[] = "bayer-ideal-plain8-8gbrg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN8_8GRBG[] = "bayer-ideal-plain8-8grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN8_8RGGB[] = "bayer-ideal-plain8-8rggb";
@@ -322,10 +289,6 @@ const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12GBRG[] = "ba
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12GRBG[] = "bayer-ideal-plain16-12grbg";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12RGGB[] = "bayer-ideal-plain16-12rggb";
 const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12BGGR[] = "bayer-ideal-plain16-12bggr";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14GBRG[] = "bayer-ideal-plain16-14gbrg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14GRBG[] = "bayer-ideal-plain16-14grbg";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14RGGB[] = "bayer-ideal-plain16-14rggb";
-const char QCameraParameters::QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14BGGR[] = "bayer-ideal-plain16-14bggr";
 
 // Values for ISO Settings
 const char QCameraParameters::ISO_AUTO[] = "auto";
@@ -347,16 +310,6 @@ const char QCameraParameters::AUTO_EXPOSURE_USER_METERING[] = "user-metering";
 const char QCameraParameters::AUTO_EXPOSURE_SPOT_METERING_ADV[] = "spot-metering-adv";
 const char QCameraParameters::AUTO_EXPOSURE_CENTER_WEIGHTED_ADV[] = "center-weighted-adv";
 
-// Values for instant AEC modes
-const char QCameraParameters::KEY_QC_INSTANT_AEC_DISABLE[] = "0";
-const char QCameraParameters::KEY_QC_INSTANT_AEC_AGGRESSIVE_AEC[] = "1";
-const char QCameraParameters::KEY_QC_INSTANT_AEC_FAST_AEC[] = "2";
-
-// Values for instant capture modes
-const char QCameraParameters::KEY_QC_INSTANT_CAPTURE_DISABLE[] = "0";
-const char QCameraParameters::KEY_QC_INSTANT_CAPTURE_AGGRESSIVE_AEC[] = "1";
-const char QCameraParameters::KEY_QC_INSTANT_CAPTURE_FAST_AEC[] = "2";
-
 const char QCameraParameters::KEY_QC_GPS_LATITUDE_REF[] = "gps-latitude-ref";
 const char QCameraParameters::KEY_QC_GPS_LONGITUDE_REF[] = "gps-longitude-ref";
 const char QCameraParameters::KEY_QC_GPS_ALTITUDE_REF[] = "gps-altitude-ref";
@@ -371,9 +324,6 @@ const char QCameraParameters::VALUE_OFF[] = "off";
 const char QCameraParameters::VALUE_ON[] = "on";
 const char QCameraParameters::VALUE_TRUE[] = "true";
 const char QCameraParameters::VALUE_FALSE[] = "false";
-
-const char QCameraParameters::VALUE_FAST[] = "fast";
-const char QCameraParameters::VALUE_HIGH_QUALITY[] = "high-quality";
 
 const char QCameraParameters::KEY_QC_SHARPNESS[] = "sharpness";
 const char QCameraParameters::KEY_QC_MIN_SHARPNESS[] = "min-sharpness";
@@ -396,6 +346,7 @@ const char QCameraParameters::KEY_QC_MIN_SCE_FACTOR[] = "min-sce-factor";
 const char QCameraParameters::KEY_QC_MAX_SCE_FACTOR[] = "max-sce-factor";
 const char QCameraParameters::KEY_QC_SCE_FACTOR_STEP[] = "sce-factor-step";
 
+const char QCameraParameters::KEY_QC_SUPPORTED_CAMERA_FEATURES[] = "qc-camera-features";
 const char QCameraParameters::KEY_QC_MAX_NUM_REQUESTED_FACES[] = "qc-max-num-requested-faces";
 
 //Values for DENOISE
@@ -477,8 +428,6 @@ const char QCameraParameters::KEY_QC_EXP_TIME_PRIORITY[] = "exp-time-priority";
 const char QCameraParameters::KEY_QC_USER_SETTING[] = "user-setting";
 const char QCameraParameters::KEY_QC_WB_CCT_MODE[] = "color-temperature";
 const char QCameraParameters::KEY_QC_WB_GAIN_MODE[] = "rbgb-gains";
-const char QCameraParameters::KEY_QC_NOISE_REDUCTION_MODE[] = "noise-reduction-mode";
-const char QCameraParameters::KEY_QC_NOISE_REDUCTION_MODE_VALUES[] = "noise-reduction-mode-values";
 
 #ifdef TARGET_TS_MAKEUP
 const char QCameraParameters::KEY_TS_MAKEUP[] = "tsmakeup";
@@ -493,12 +442,12 @@ static const char* portrait = "portrait";
 static const char* landscape = "landscape";
 
 const cam_dimension_t QCameraParameters::THUMBNAIL_SIZES_MAP[] = {
+    { 512, 288 }, //1.777778
+    { 480, 288 }, //1.666667
     { 256, 154 }, //1.66233
-    { 240, 160 }, //1.5
+    { 432, 288 }, //1.5
     { 320, 320 }, //1.0
     { 320, 240 }, //1.33333
-    { 256, 144 }, //1.777778
-    { 240, 144 }, //1.666667
     { 176, 144 }, //1.222222
     /*Thumbnail sizes to match portrait picture size aspect ratio*/
     { 240, 320 }, //to match 480X640 & 240X320 picture size
@@ -515,20 +464,6 @@ const QCameraParameters::QCameraMap<cam_auto_exposure_mode_type>
     { AUTO_EXPOSURE_USER_METERING,       CAM_AEC_MODE_USER_METERING },
     { AUTO_EXPOSURE_SPOT_METERING_ADV,   CAM_AEC_MODE_SPOT_METERING_ADV },
     { AUTO_EXPOSURE_CENTER_WEIGHTED_ADV, CAM_AEC_MODE_CENTER_WEIGHTED_ADV },
-};
-
-const QCameraParameters::QCameraMap<cam_aec_convergence_type>
-        QCameraParameters::INSTANT_AEC_MODES_MAP[] = {
-    { KEY_QC_INSTANT_AEC_DISABLE,        CAM_AEC_NORMAL_CONVERGENCE },
-    { KEY_QC_INSTANT_AEC_AGGRESSIVE_AEC, CAM_AEC_AGGRESSIVE_CONVERGENCE },
-    { KEY_QC_INSTANT_AEC_FAST_AEC,       CAM_AEC_FAST_CONVERGENCE },
-};
-
-const QCameraParameters::QCameraMap<cam_aec_convergence_type>
-        QCameraParameters::INSTANT_CAPTURE_MODES_MAP[] = {
-    { KEY_QC_INSTANT_CAPTURE_DISABLE,        CAM_AEC_NORMAL_CONVERGENCE },
-    { KEY_QC_INSTANT_CAPTURE_AGGRESSIVE_AEC, CAM_AEC_AGGRESSIVE_CONVERGENCE },
-    { KEY_QC_INSTANT_CAPTURE_FAST_AEC,       CAM_AEC_FAST_CONVERGENCE },
 };
 
 const QCameraParameters::QCameraMap<cam_format_t>
@@ -562,10 +497,6 @@ const QCameraParameters::QCameraMap<cam_format_t>
     {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12GRBG,      CAM_FORMAT_BAYER_QCOM_RAW_12BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12RGGB,      CAM_FORMAT_BAYER_QCOM_RAW_12BPP_RGGB},
     {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_12BGGR,      CAM_FORMAT_BAYER_QCOM_RAW_12BPP_BGGR},
-    {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14GBRG,      CAM_FORMAT_BAYER_QCOM_RAW_14BPP_GBRG},
-    {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14GRBG,      CAM_FORMAT_BAYER_QCOM_RAW_14BPP_GRBG},
-    {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14RGGB,      CAM_FORMAT_BAYER_QCOM_RAW_14BPP_RGGB},
-    {QC_PIXEL_FORMAT_BAYER_QCOM_RAW_14BGGR,      CAM_FORMAT_BAYER_QCOM_RAW_14BPP_BGGR},
     {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_8GBRG,       CAM_FORMAT_BAYER_MIPI_RAW_8BPP_GBRG},
     {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_8GRBG,       CAM_FORMAT_BAYER_MIPI_RAW_8BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_8RGGB,       CAM_FORMAT_BAYER_MIPI_RAW_8BPP_RGGB},
@@ -578,10 +509,6 @@ const QCameraParameters::QCameraMap<cam_format_t>
     {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12GRBG,      CAM_FORMAT_BAYER_MIPI_RAW_12BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12RGGB,      CAM_FORMAT_BAYER_MIPI_RAW_12BPP_RGGB},
     {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_12BGGR,      CAM_FORMAT_BAYER_MIPI_RAW_12BPP_BGGR},
-    {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14GBRG,      CAM_FORMAT_BAYER_MIPI_RAW_14BPP_GBRG},
-    {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14GRBG,      CAM_FORMAT_BAYER_MIPI_RAW_14BPP_GRBG},
-    {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14RGGB,      CAM_FORMAT_BAYER_MIPI_RAW_14BPP_RGGB},
-    {QC_PIXEL_FORMAT_BAYER_MIPI_RAW_14BGGR,      CAM_FORMAT_BAYER_MIPI_RAW_14BPP_BGGR},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_8GBRG,     CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_8BPP_GBRG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_8GRBG,     CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_8BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_8RGGB,     CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_8BPP_RGGB},
@@ -594,10 +521,6 @@ const QCameraParameters::QCameraMap<cam_format_t>
     {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12GRBG,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_12BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12RGGB,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_12BPP_RGGB},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_12BGGR,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_12BPP_BGGR},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14GBRG,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_14BPP_GBRG},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14GRBG,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_14BPP_GRBG},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14RGGB,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_14BPP_RGGB},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_QCOM_14BGGR,    CAM_FORMAT_BAYER_IDEAL_RAW_QCOM_14BPP_BGGR},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_8GBRG,     CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_8BPP_GBRG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_8GRBG,     CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_8BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_8RGGB,     CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_8BPP_RGGB},
@@ -610,10 +533,6 @@ const QCameraParameters::QCameraMap<cam_format_t>
     {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12GRBG,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_12BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12RGGB,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_12BPP_RGGB},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_12BGGR,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_12BPP_BGGR},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14GBRG,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_14BPP_GBRG},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14GRBG,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_14BPP_GRBG},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14RGGB,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_14BPP_RGGB},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_MIPI_14BGGR,    CAM_FORMAT_BAYER_IDEAL_RAW_MIPI_14BPP_BGGR},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN8_8GBRG,   CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN8_8BPP_GBRG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN8_8GRBG,   CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN8_8BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN8_8RGGB,   CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN8_8BPP_RGGB},
@@ -629,11 +548,7 @@ const QCameraParameters::QCameraMap<cam_format_t>
     {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12GBRG, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_12BPP_GBRG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12GRBG, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_12BPP_GRBG},
     {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12RGGB, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_12BPP_RGGB},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12BGGR, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_12BPP_BGGR},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14GBRG, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_14BPP_GBRG},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14GRBG, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_14BPP_GRBG},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14RGGB, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_14BPP_RGGB},
-    {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_14BGGR, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_14BPP_BGGR}
+    {QC_PIXEL_FORMAT_BAYER_IDEAL_PLAIN16_12BGGR, CAM_FORMAT_BAYER_IDEAL_RAW_PLAIN16_12BPP_BGGR}
 };
 
 const QCameraParameters::QCameraMap<cam_focus_mode_type>
@@ -852,34 +767,10 @@ const QCameraParameters::QCameraMap<int>
     { VIDEO_ROTATION_270, 270 }
 };
 
-const QCameraParameters::QCameraMap<int>
-        QCameraParameters::NOISE_REDUCTION_MODES_MAP[] = {
-    { VALUE_OFF, 0 },
-    { VALUE_FAST,  1 },
-    { VALUE_HIGH_QUALITY,  2 }
-};
-
 #define DEFAULT_CAMERA_AREA "(0, 0, 0, 0, 0)"
 #define DATA_PTR(MEM_OBJ,INDEX) MEM_OBJ->getPtr( INDEX )
 #define TOTAL_RAM_SIZE_512MB 536870912
 #define PARAM_MAP_SIZE(MAP) (sizeof(MAP)/sizeof(MAP[0]))
-
-/*===========================================================================
- * FUNCTION   : isOEMFeat1PropEnabled
- *
- * DESCRIPTION: inline function to check from property if custom feature
- *            is enabled
- *
- * PARAMETERS : none
- *
- * RETURN     : boolean true/false
- *==========================================================================*/
-static inline bool isOEMFeat1PropEnabled()
-{
-    char value[PROPERTY_VALUE_MAX];
-    property_get("persist.camera.imglib.oemfeat1", value, "0");
-    return atoi(value) > 0 ? true : false;
-}
 
 /*===========================================================================
  * FUNCTION   : QCameraParameters
@@ -893,16 +784,13 @@ static inline bool isOEMFeat1PropEnabled()
 QCameraParameters::QCameraParameters()
     : CameraParameters(),
       m_reprocScaleParam(),
-      mCommon(),
       m_pCapability(NULL),
       m_pCamOpsTbl(NULL),
       m_pParamHeap(NULL),
       m_pParamBuf(NULL),
       m_pRelCamSyncHeap(NULL),
       m_pRelCamSyncBuf(NULL),
-      m_bFrameSyncEnabled(false),
       mIsType(IS_TYPE_NONE),
-      mIsTypePreview(IS_TYPE_NONE),
       m_bZslMode(false),
       m_bZslMode_new(false),
       m_bForceZslMode(false),
@@ -924,6 +812,7 @@ QCameraParameters::QCameraParameters()
       m_bTNRVideoOn(false),
       m_bTNRSnapshotOn(false),
       m_bInited(false),
+      m_nBurstNum(1),
       m_nRetroBurstNum(0),
       m_nBurstLEDOnPeriod(100),
       m_bUpdateEffects(false),
@@ -933,7 +822,6 @@ QCameraParameters::QCameraParameters()
       m_bSnapshotFlipChanged(false),
       m_bFixedFrameRateSet(false),
       m_bHDREnabled(false),
-      m_bLocalHDREnabled(false),
       m_bAVTimerEnabled(false),
       m_bDISEnabled(false),
       m_MobiMask(0),
@@ -952,7 +840,6 @@ QCameraParameters::QCameraParameters()
       m_SelectedScene(CAM_SCENE_MODE_MAX),
       m_bSeeMoreOn(false),
       m_bStillMoreOn(false),
-      m_bHighQualityNoiseReductionMode(false),
       m_bHfrMode(false),
       m_bSensorHDREnabled(false),
       m_bRdiMode(false),
@@ -968,15 +855,7 @@ QCameraParameters::QCameraParameters()
       mCds_mode(CAM_CDS_MODE_OFF),
       m_LLCaptureEnabled(FALSE),
       m_LowLightLevel(CAM_LOW_LIGHT_OFF),
-      m_bLtmForSeeMoreEnabled(false),
-      m_expTime(0),
-      m_isoValue(0),
-      m_ManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_OFF),
-      m_dualLedCalibration(0),
-      m_bInstantAEC(false),
-      m_bInstantCapture(false),
-      mAecFrameBound(0),
-      mAecSkipDisplayFrameBound(0)
+      m_bLtmForSeeMoreEnabled(false)
 {
     char value[PROPERTY_VALUE_MAX];
     // TODO: may move to parameter instead of sysprop
@@ -1015,7 +894,6 @@ QCameraParameters::QCameraParameters()
     mRotation = 0;
     mJpegRotation = 0;
     mVideoBatchSize = 0;
-    m_bOEMFeatEnabled = isOEMFeat1PropEnabled();
 }
 
 /*===========================================================================
@@ -1037,7 +915,6 @@ QCameraParameters::QCameraParameters(const String8 &params)
     m_pParamBuf(NULL),
     m_pRelCamSyncHeap(NULL),
     m_pRelCamSyncBuf(NULL),
-    m_bFrameSyncEnabled(false),
     m_bZslMode(false),
     m_bZslMode_new(false),
     m_bForceZslMode(false),
@@ -1058,6 +935,7 @@ QCameraParameters::QCameraParameters(const String8 &params)
     m_bTNRVideoOn(false),
     m_bTNRSnapshotOn(false),
     m_bInited(false),
+    m_nBurstNum(1),
     m_nRetroBurstNum(0),
     m_nBurstLEDOnPeriod(100),
     m_bPreviewFlipChanged(false),
@@ -1065,7 +943,6 @@ QCameraParameters::QCameraParameters(const String8 &params)
     m_bSnapshotFlipChanged(false),
     m_bFixedFrameRateSet(false),
     m_bHDREnabled(false),
-    m_bLocalHDREnabled(false),
     m_bAVTimerEnabled(false),
     m_AdjustFPS(NULL),
     m_bHDR1xFrameEnabled(false),
@@ -1082,7 +959,6 @@ QCameraParameters::QCameraParameters(const String8 &params)
     m_SelectedScene(CAM_SCENE_MODE_MAX),
     m_bSeeMoreOn(false),
     m_bStillMoreOn(false),
-    m_bHighQualityNoiseReductionMode(false),
     m_bHfrMode(false),
     m_bSensorHDREnabled(false),
     m_bRdiMode(false),
@@ -1099,15 +975,7 @@ QCameraParameters::QCameraParameters(const String8 &params)
     mParmEffect(CAM_EFFECT_MODE_OFF),
     m_LLCaptureEnabled(FALSE),
     m_LowLightLevel(CAM_LOW_LIGHT_OFF),
-    m_bLtmForSeeMoreEnabled(false),
-    m_expTime(0),
-    m_isoValue(0),
-    m_ManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_OFF),
-    m_dualLedCalibration(0),
-    m_bInstantAEC(false),
-    m_bInstantCapture(false),
-    mAecFrameBound(0),
-    mAecSkipDisplayFrameBound(0)
+    m_bLtmForSeeMoreEnabled(false)
 {
     memset(&m_LiveSnapshotSize, 0, sizeof(m_LiveSnapshotSize));
     memset(&m_default_fps_range, 0, sizeof(m_default_fps_range));
@@ -1122,7 +990,6 @@ QCameraParameters::QCameraParameters(const String8 &params)
     mJpegRotation = 0;
     mBufBatchCnt = 0;
     mVideoBatchSize = 0;
-    m_bOEMFeatEnabled = isOEMFeat1PropEnabled();
 }
 
 /*===========================================================================
@@ -1280,9 +1147,20 @@ String8 QCameraParameters::createHfrValuesString(const cam_hfr_info_t *values,
     String8 str;
     int count = 0;
 
-    //Create HFR supported size string.
+    char value[PROPERTY_VALUE_MAX];
+    int8_t batch_count = 0;
+
+    property_get("persist.camera.batchcount", value, "0");
+    batch_count = atoi(value);
+
     for (size_t i = 0; i < len; i++ ) {
         for (size_t j = 0; j < map_len; j ++) {
+            if ((batch_count < CAMERA_MIN_BATCH_COUNT)
+                    && (map[j].val > CAM_HFR_MODE_120FPS)) {
+                /*TODO: Work around. Need to revert when we have
+                complete 240fps support*/
+                break;
+            }
             if (map[j].val == (int)values[i].mode) {
                 if (NULL != map[j].desc) {
                     if (count > 0) {
@@ -1320,12 +1198,12 @@ String8 QCameraParameters::createHfrSizesString(const cam_hfr_info_t *values, si
 
     if (len > 0) {
         snprintf(buffer, sizeof(buffer), "%dx%d",
-                 values[0].dim[0].width, values[0].dim[0].height);
+                 values[0].dim.width, values[0].dim.height);
         str.append(buffer);
     }
     for (size_t i = 1; i < len; i++) {
         snprintf(buffer, sizeof(buffer), ",%dx%d",
-                 values[i].dim[0].width, values[i].dim[0].height);
+                 values[i].dim.width, values[i].dim.height);
         str.append(buffer);
     }
     return str;
@@ -3099,18 +2977,7 @@ int32_t  QCameraParameters::setISOValue(const QCameraParameters& params)
 {
     const char *str = params.get(KEY_QC_ISO_MODE);
     const char *prev_str = get(KEY_QC_ISO_MODE);
-
-    if(getManualCaptureMode()) {
-        char iso_val[PROPERTY_VALUE_MAX];
-
-        property_get("persist.camera.iso", iso_val, "");
-        if (strlen(iso_val) > 0) {
-            if (prev_str == NULL ||
-                    strcmp(iso_val, prev_str) != 0) {
-                return setISOValue(iso_val);
-            }
-        }
-    } else if (str != NULL) {
+    if (str != NULL) {
         if (prev_str == NULL ||
             strcmp(str, prev_str) != 0) {
             return setISOValue(str);
@@ -3182,16 +3049,6 @@ int32_t  QCameraParameters::setExposureTime(const QCameraParameters& params)
         if (prev_str == NULL ||
                 strcmp(str, prev_str) != 0) {
             return setExposureTime(str);
-        }
-    } else if(getManualCaptureMode()) {
-        char expTime[PROPERTY_VALUE_MAX];
-
-        property_get("persist.camera.exposure.time", expTime, "");
-        if (strlen(expTime) > 0) {
-            if (prev_str == NULL ||
-                    strcmp(expTime, prev_str) != 0) {
-                return setExposureTime(expTime);
-            }
         }
     }
 
@@ -3535,8 +3392,7 @@ int32_t QCameraParameters::setMeteringAreas(const QCameraParameters& params)
 
         const char *prev_str = get(KEY_METERING_AREAS);
         if (prev_str == NULL ||
-            strcmp(str, prev_str) != 0 ||
-            (m_bNeedRestart == true)) {
+            strcmp(str, prev_str) != 0) {
             return setMeteringAreas(str);
         }
     }
@@ -3561,17 +3417,6 @@ int32_t QCameraParameters::setSceneMode(const QCameraParameters& params)
     const char *prev_str = get(KEY_SCENE_MODE);
     LOGH("str - %s, prev_str - %s", str, prev_str);
 
-    // HDR & Recording are mutually exclusive and so disable HDR if recording hint is set
-    if (m_bRecordingHint_new && m_bHDREnabled) {
-        LOGH("Disable the HDR and set it to Auto");
-        str = SCENE_MODE_AUTO;
-        m_bLocalHDREnabled = true;
-    } else if (!m_bRecordingHint_new && m_bLocalHDREnabled) {
-        LOGH("Restore the HDR from Auto scene mode");
-        str = SCENE_MODE_HDR;
-        m_bLocalHDREnabled = false;
-    }
-
     if (str != NULL) {
         if (prev_str == NULL ||
             strcmp(str, prev_str) != 0) {
@@ -3584,7 +3429,6 @@ int32_t QCameraParameters::setSceneMode(const QCameraParameters& params)
                 // If HDR is set from client  and the feature is not enabled in the backend, ignore it.
                 if (m_bHDRModeSensor && isSupportedSensorHdrSize(params)) {
                     m_bSensorHDREnabled = true;
-                    m_bHDREnabled = false;
                     LOGH("Sensor HDR mode Enabled");
                 } else {
                     m_bHDREnabled = true;
@@ -3946,36 +3790,6 @@ int32_t QCameraParameters::setSeeMore(const QCameraParameters& params)
 }
 
 /*===========================================================================
- * FUNCTION   : setNoiseReductionMode
- *
- * DESCRIPTION: set noise reduction mode from user setting
- *
- * PARAMETERS :
- *   @params  : user setting parameters
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setNoiseReductionMode(const QCameraParameters& params)
-{
-    if ((m_pCapability->qcom_supported_feature_mask & CAM_QTI_FEATURE_SW_TNR) == 0) {
-        LOGD("SW TNR is not supported");
-        return NO_ERROR;
-    }
-    const char *str = params.get(KEY_QC_NOISE_REDUCTION_MODE);
-    const char *prev_str = get(KEY_QC_NOISE_REDUCTION_MODE);
-    LOGH("str =%s & prev_str =%s", str, prev_str);
-    if (str != NULL) {
-        if (prev_str == NULL || strcmp(str, prev_str) != 0) {
-            m_bNeedRestart = true;
-            return setNoiseReductionMode(str);
-        }
-    }
-    return NO_ERROR;
-}
-
-/*===========================================================================
  * FUNCTION   : setStillMore
  *
  * DESCRIPTION: set stillmore from user setting
@@ -4123,7 +3937,7 @@ int32_t QCameraParameters::setGpsLocation(const QCameraParameters& params)
  *==========================================================================*/
 int32_t QCameraParameters::setNumOfSnapshot()
 {
-    int nBurstNum = 1;
+    int nBurstNum = getBurstNum();
     int nExpnum = 0;
 
     const char *bracket_str = get(KEY_QC_AE_BRACKET_HDR);
@@ -4190,7 +4004,7 @@ int32_t QCameraParameters::setRecordingHint(const QCameraParameters& params)
                 updateParamEntry(KEY_RECORDING_HINT, str);
                 setRecordingHintValue(value);
                 if (getFaceDetectionOption() == true) {
-                    if (!fdModeInVideo()) {
+                    if (!isFDInVideoEnabled()) {
                         setFaceDetection(value > 0 ? false : true, false);
                     } else {
                         setFaceDetection(true, false);
@@ -4276,46 +4090,6 @@ int32_t QCameraParameters::setZslMode(const QCameraParameters& params)
         if (!m_bZslMode) {
             // Force ZSL mode to ON
             set(KEY_QC_ZSL, VALUE_ON);
-            setZslMode(TRUE);
-            LOGH("ZSL Mode forced to be enabled");
-        }
-    } else if (str_val != NULL) {
-        if (prev_val == NULL || strcmp(str_val, prev_val) != 0) {
-            int32_t value = lookupAttr(ON_OFF_MODES_MAP, PARAM_MAP_SIZE(ON_OFF_MODES_MAP),
-                    str_val);
-            if (value != NAME_NOT_FOUND) {
-                set(KEY_QC_ZSL, str_val);
-                rc = setZslMode(value);
-                // ZSL mode changed, need restart preview
-                m_bNeedRestart = true;
-            } else {
-                LOGE("Invalid ZSL mode value: %s", str_val);
-                rc = BAD_VALUE;
-            }
-        }
-    }
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : setZslMode
- *
- * DESCRIPTION: set ZSL mode from user setting
- *
- * PARAMETERS :
- *   @value  : ZSL mode value
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setZslMode(bool value)
-{
-    int32_t rc = NO_ERROR;
-    if(m_bForceZslMode) {
-        if (!m_bZslMode) {
-            // Force ZSL mode to ON
-            set(KEY_QC_ZSL, VALUE_ON);
             m_bZslMode_new = true;
             m_bZslMode = true;
             m_bNeedRestart = true;
@@ -4325,51 +4099,31 @@ int32_t QCameraParameters::setZslMode(bool value)
                 rc = BAD_VALUE;
             }
 
-            LOGI("ZSL Mode forced to be enabled");
+            LOGI("%s: ZSL Mode forced to be enabled");
         }
-    } else {
-        LOGI("ZSL Mode  -> %s", m_bZslMode_new ? "Enabled" : "Disabled");
-        m_bZslMode_new = (value > 0)? true : false;
-        if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_ZSL_MODE, value)) {
-            rc = BAD_VALUE;
+    } else if (str_val != NULL) {
+        if (prev_val == NULL || strcmp(str_val, prev_val) != 0) {
+            int32_t value = lookupAttr(ON_OFF_MODES_MAP, PARAM_MAP_SIZE(ON_OFF_MODES_MAP),
+                    str_val);
+            if (value != NAME_NOT_FOUND) {
+                set(KEY_QC_ZSL, str_val);
+                m_bZslMode_new = (value > 0)? true : false;
+
+                // ZSL mode changed, need restart preview
+                m_bNeedRestart = true;
+                LOGI("ZSL Mode  -> %s", m_bZslMode_new ? "Enabled" : "Disabled");
+
+                if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_ZSL_MODE, value)) {
+                    rc = BAD_VALUE;
+                }
+            } else {
+                LOGE("Invalid ZSL mode value: %s", str_val);
+                rc = BAD_VALUE;
+            }
         }
     }
-    LOGH("enabled: %d rc = %d", m_bZslMode_new, rc);
-    return rc;
-}
 
-/*===========================================================================
- * FUNCTION   : updateZSLModeValue
- *
- * DESCRIPTION: update zsl mode value locally and to daemon
- *
- * PARAMETERS :
- *   @value   : zsl mode value
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::updateZSLModeValue(bool value)
-{
-    int32_t rc = NO_ERROR;
-    if(initBatchUpdate(m_pParamBuf) < 0 ) {
-        LOGE("Failed to initialize group update table");
-        return BAD_TYPE;
-    }
-
-    rc = setZslMode(value);
-    if (rc != NO_ERROR) {
-        LOGE("Failed to ZSL value");
-        return rc;
-    }
-
-    rc = commitSetBatch();
-    if (rc != NO_ERROR) {
-        LOGE("Failed to update recording hint");
-        return rc;
-    }
-
+    LOGH("enabled: %d", m_bZslMode_new);
     return rc;
 }
 
@@ -4747,7 +4501,7 @@ int32_t QCameraParameters::setZslAttributes(const QCameraParameters& params)
         memset(prop, 0, sizeof(prop));
         property_get("persist.camera.zsl.backlookcnt", prop, "2");
         uint32_t look_back_cnt = atoi(prop);
-        if (m_bFrameSyncEnabled) {
+        if (m_relCamSyncInfo.is_frame_sync_enabled) {
             look_back_cnt += EXTRA_FRAME_SYNC_BUFFERS;
         }
         set(KEY_QC_ZSL_BURST_LOOKBACK, look_back_cnt);
@@ -4761,7 +4515,7 @@ int32_t QCameraParameters::setZslAttributes(const QCameraParameters& params)
         memset(prop, 0, sizeof(prop));
         property_get("persist.camera.zsl.queuedepth", prop, "2");
         uint32_t queue_depth = atoi(prop);
-        if (m_bFrameSyncEnabled) {
+        if (m_relCamSyncInfo.is_frame_sync_enabled) {
             queue_depth += EXTRA_FRAME_SYNC_BUFFERS;
         }
         set(KEY_QC_ZSL_QUEUE_DEPTH, queue_depth);
@@ -4827,6 +4581,45 @@ int32_t QCameraParameters::setFlip(const QCameraParameters& params)
                 m_bSnapshotFlipChanged = true;
             }
         }
+    }
+
+    return NO_ERROR;
+}
+
+/*===========================================================================
+ * FUNCTION   : setBurstNum
+ *
+ * DESCRIPTION: set burst number of snapshot
+ *
+ * PARAMETERS :
+ *   @params  : user setting parameters
+ *
+ * RETURN     : int32_t type of status
+ *              NO_ERROR  -- success
+ *              none-zero failure code
+ *==========================================================================*/
+int32_t QCameraParameters::setBurstNum(const QCameraParameters& params)
+{
+    int nBurstNum = params.getInt(KEY_QC_SNAPSHOT_BURST_NUM);
+    if (isAdvCamFeaturesEnabled()) {
+        nBurstNum = 1;
+    }
+    if (nBurstNum <= 0) {
+        // if burst number is not set in parameters,
+        // read from sys prop
+        char prop[PROPERTY_VALUE_MAX];
+        memset(prop, 0, sizeof(prop));
+        property_get("persist.camera.snapshot.number", prop, "0");
+        nBurstNum = atoi(prop);
+        if (nBurstNum <= 0) {
+            nBurstNum = 1;
+        }
+    }
+    set(KEY_QC_SNAPSHOT_BURST_NUM, nBurstNum);
+    m_nBurstNum = (uint8_t)nBurstNum;
+    LOGH("m_nBurstNum = %d", m_nBurstNum);
+    if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_BURST_NUM, (uint32_t)nBurstNum)) {
+        return BAD_VALUE;
     }
 
     return NO_ERROR;
@@ -4915,13 +4708,13 @@ int32_t QCameraParameters::setLongshotParam(const QCameraParameters& params)
     if (str != NULL) {
         if (prev_str == NULL || strcmp(str, prev_str) != 0) {
             set(KEY_QC_LONG_SHOT, str);
-            if (prev_str && !strcmp(str, "off") && !strcmp(prev_str, "on")) {
-                // We restart here, to reset the FPS and no
-                // of buffers as per the requirement of single snapshot usecase.
-                // Here restart happens when continuous shot is changed to off from on.
-                // In case of continuous shot on, restart is taken care when actual
-                // longshot command is triggered through sendCommand.
-                m_bNeedRestart = true;
+            if (!strcmp(str, "off")) {
+                if (m_bLongshotEnabled == true) {
+                    // We restart here, to reset the FPS and no
+                    // of buffers as per the requirement of single snapshot usecase.
+                    m_bNeedRestart = true;
+                }
+                m_bLongshotEnabled = false;
             }
         }
     }
@@ -4968,7 +4761,7 @@ int32_t QCameraParameters::checkFeatureConcurrency()
         advancedFeatEnableBit |= CAM_QCOM_FEATURE_REFOCUS;
     }
 
-   if (m_bLongshotEnabled && advancedFeatEnableBit) {
+    if (m_bLongshotEnabled && advancedFeatEnableBit) {
         LOGE("Failed Longshot mode bit 0x%x",
                     advancedFeatEnableBit);
         rc = BAD_TYPE;
@@ -5091,6 +4884,7 @@ int32_t QCameraParameters::updateParameters(const String8& p,
     if ((rc = setChromaFlash(params)))                  final_rc = rc;
     if ((rc = setTruePortrait(params)))                 final_rc = rc;
     if ((rc = setOptiZoom(params)))                     final_rc = rc;
+    if ((rc = setBurstNum(params)))                     final_rc = rc;
     if ((rc = setBurstLEDOnPeriod(params)))             final_rc = rc;
     if ((rc = setRetroActiveBurstNum(params)))          final_rc = rc;
     if ((rc = setSnapshotFDReq(params)))                final_rc = rc;
@@ -5098,9 +4892,6 @@ int32_t QCameraParameters::updateParameters(const String8& p,
     if ((rc = setCDSMode(params)))                      final_rc = rc;
     if ((rc = setTemporalDenoise(params)))              final_rc = rc;
     if ((rc = setCacheVideoBuffers(params)))            final_rc = rc;
-    if ((rc = setInitialExposureIndex(params)))         final_rc = rc;
-    if ((rc = setInstantCapture(params)))               final_rc = rc;
-    if ((rc = setInstantAEC(params)))                   final_rc = rc;
 
     // update live snapshot size after all other parameters are set
     if ((rc = setLiveSnapshotSize(params)))             final_rc = rc;
@@ -5111,10 +4902,7 @@ int32_t QCameraParameters::updateParameters(const String8& p,
     if ((rc = setSeeMore(params)))                      final_rc = rc;
     if ((rc = setStillMore(params)))                    final_rc = rc;
     if ((rc = setCustomParams(params)))                 final_rc = rc;
-    if ((rc = setNoiseReductionMode(params)))           final_rc = rc;
-
     if ((rc = setLongshotParam(params)))                final_rc = rc;
-    if ((rc = setDualLedCalibration(params)))           final_rc = rc;
 
     setVideoBatchSize();
     setLowLightCapture();
@@ -5135,8 +4923,6 @@ int32_t QCameraParameters::updateParameters(const String8& p,
         final_rc = rc;
     }
 #endif
-
-    if ((rc = setAdvancedCaptureMode()))                final_rc = rc;
 UPDATE_PARAM_DONE:
     needRestart = m_bNeedRestart;
     return final_rc;
@@ -5192,6 +4978,8 @@ int32_t QCameraParameters::initDefaultParameters()
         m_pCapability->auto_exposure_lock_supported? VALUE_TRUE : VALUE_FALSE);
     set(KEY_AUTO_WHITEBALANCE_LOCK_SUPPORTED,
         m_pCapability->auto_wb_lock_supported? VALUE_TRUE : VALUE_FALSE);
+    set(KEY_QC_SUPPORTED_CAMERA_FEATURES,
+            (int)m_pCapability->qcom_supported_feature_mask);
     set(KEY_MAX_NUM_DETECTED_FACES_HW, m_pCapability->max_num_roi);
     set(KEY_MAX_NUM_DETECTED_FACES_SW, m_pCapability->max_num_roi);
     set(KEY_QC_MAX_NUM_REQUESTED_FACES, m_pCapability->max_num_roi);
@@ -5302,8 +5090,7 @@ int32_t QCameraParameters::initDefaultParameters()
     // Set default preview format
     CameraParameters::setPreviewFormat(PIXEL_FORMAT_YUV420SP);
 
-    // Set default Video Format as OPAQUE
-    // Internally both Video and Camera subsystems use NV21_VENUS
+    // Set default Video Format
     set(KEY_VIDEO_FRAME_FORMAT, PIXEL_FORMAT_ANDROID_OPAQUE);
 
     // Set supported picture formats
@@ -5424,7 +5211,7 @@ int32_t QCameraParameters::initDefaultParameters()
     m_pCapability->min_focus_pos[CAM_MANUAL_FOCUS_MODE_DIOPTER] = 0;
     if (m_pCapability->min_focus_distance > 0) {
         m_pCapability->max_focus_pos[CAM_MANUAL_FOCUS_MODE_DIOPTER] =
-                m_pCapability->min_focus_distance;
+                100.0f / m_pCapability->min_focus_distance;
     } else {
         m_pCapability->max_focus_pos[CAM_MANUAL_FOCUS_MODE_DIOPTER] = 0;
     }
@@ -5488,23 +5275,6 @@ int32_t QCameraParameters::initDefaultParameters()
     set(KEY_MIN_EXPOSURE_COMPENSATION, m_pCapability->exposure_compensation_min); // -12
     setFloat(KEY_EXPOSURE_COMPENSATION_STEP, m_pCapability->exposure_compensation_step); // 1/6
     setExposureCompensation(m_pCapability->exposure_compensation_default); // 0
-
-    // Set Instant AEC modes
-    String8 instantAECModes = createValuesString(
-            m_pCapability->supported_instant_aec_modes,
-            m_pCapability->supported_instant_aec_modes_cnt,
-            INSTANT_AEC_MODES_MAP,
-            PARAM_MAP_SIZE(INSTANT_AEC_MODES_MAP));
-    set(KEY_QC_INSTANT_AEC_SUPPORTED_MODES, instantAECModes.string());
-
-    // Set Instant Capture modes
-    String8 instantCaptureModes = createValuesString(
-            m_pCapability->supported_instant_aec_modes,
-            m_pCapability->supported_instant_aec_modes_cnt,
-            INSTANT_CAPTURE_MODES_MAP,
-            PARAM_MAP_SIZE(INSTANT_CAPTURE_MODES_MAP));
-    set(KEY_QC_INSTANT_CAPTURE_SUPPORTED_MODES, instantCaptureModes.string());
-
 
     // Set Antibanding
     String8 antibandingValues = createValuesString(
@@ -5670,7 +5440,7 @@ int32_t QCameraParameters::initDefaultParameters()
             m_pCapability->hfr_tbl,
             m_pCapability->hfr_tbl_cnt);
     set(KEY_QC_SUPPORTED_HFR_SIZES, hfrSizeValues.string());
-    LOGD("HFR values = %s HFR Sizes = %s", hfrValues.string(), hfrSizeValues.string());
+    LOGD("HFR values %s HFR Sizes = %d", hfrValues.string(), hfrSizeValues.string());
     setHighFrameRate(CAM_HFR_MODE_OFF);
 
     // Set Focus algorithms
@@ -5860,15 +5630,6 @@ int32_t QCameraParameters::initDefaultParameters()
         setStillMore(STILL_MORE_OFF);
     }
 
-    //Set Noise Reduction mode
-    if (m_pCapability->qcom_supported_feature_mask &
-            CAM_QTI_FEATURE_SW_TNR) {
-        String8 noiseReductionModesValues = createValuesStringFromMap(
-                NOISE_REDUCTION_MODES_MAP, PARAM_MAP_SIZE(NOISE_REDUCTION_MODES_MAP));
-        set(KEY_QC_NOISE_REDUCTION_MODE_VALUES, noiseReductionModesValues);
-        setNoiseReductionMode(VALUE_OFF);
-    }
-
     //Set Scene Detection
     set(KEY_QC_SUPPORTED_SCENE_DETECT, onOffValues);
     setSceneDetect(VALUE_OFF);
@@ -5919,14 +5680,11 @@ int32_t QCameraParameters::initDefaultParameters()
     property_get("persist.camera.zsl.mode", value, "0");
     int32_t zsl_mode = atoi(value);
     if((zsl_mode == 1) ||
-            (m_bZslMode == true) ||
-            (m_relCamSyncInfo.sync_control == CAM_SYNC_RELATED_SENSORS_ON)) {
-        LOGH("%d: Forcing Camera to ZSL mode enabled");
+       (m_relCamSyncInfo.sync_control == CAM_SYNC_RELATED_SENSORS_ON)) {
+        LOGH("Forcing Camera to ZSL mode enabled");
         set(KEY_QC_ZSL, VALUE_ON);
         m_bForceZslMode = true;
         m_bZslMode = true;
-        int32_t value = m_bForceZslMode;
-        ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_ZSL_MODE, value);
     }
     m_bZslMode_new = m_bZslMode;
 
@@ -6001,7 +5759,7 @@ int32_t QCameraParameters::initDefaultParameters()
     }
 
     setOfflineRAW();
-    memset(mStreamPpMask, 0, sizeof(cam_feature_mask_t)*CAM_STREAM_TYPE_MAX);
+    memset(mStreamPpMask, 0, sizeof(uint32_t)*CAM_STREAM_TYPE_MAX);
     //Set video buffers as uncached by default
     set(KEY_QC_CACHE_VIDEO_BUFFERS, VALUE_DISABLE);
 
@@ -6030,13 +5788,6 @@ int32_t QCameraParameters::initDefaultParameters()
     //Setup dual-camera
     setDcrf();
 
-    // For Aux Camera of dual camera Mode,
-    // by default set no display mode
-    if (m_relCamSyncInfo.mode == CAM_MODE_SECONDARY) {
-        set(KEY_QC_NO_DISPLAY_MODE, 1);
-        m_bNoDisplayMode = true;
-    }
-
     cam_dimension_t pic_dim;
     pic_dim.width = 0;
     pic_dim.height = 0;
@@ -6056,8 +5807,6 @@ int32_t QCameraParameters::initDefaultParameters()
     LOGD("max pic size = %d %d", pic_dim.width,
             pic_dim.height);
     setMaxPicSize(pic_dim);
-
-    setManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_OFF);
 
     return rc;
 }
@@ -6176,8 +5925,6 @@ int32_t QCameraParameters::init(cam_capability_t *capabilities,
     }
 
     initDefaultParameters();
-
-    mCommon.init(capabilities);
 
     m_bInited = true;
 
@@ -6404,21 +6151,11 @@ int32_t QCameraParameters::setPreviewFpsRange(int min_fps,
     property_get("persist.debug.set.fixedfps", value, "0");
     fixedFpsValue = atoi(value);
 
-    // Don't allow function callers to request min fps same as max fps
-    // I mean SnapdragonCamera.
-    if (!isHfrMode() && max_fps >= 24000 && min_fps == max_fps) {
-        LOGH("min_fps %d same as max_fps %d, setting min_fps to 7000", min_fps, max_fps);
-        min_fps = 7000;
-    }
-
     LOGD("E minFps = %d, maxFps = %d , vid minFps = %d, vid maxFps = %d",
                  min_fps, max_fps, vid_min_fps, vid_max_fps);
 
     if(fixedFpsValue != 0) {
-        min_fps = max_fps = fixedFpsValue*1000;
-        if (!isHfrMode()) {
-             vid_min_fps = vid_max_fps = fixedFpsValue*1000;
-        }
+      min_fps = max_fps = vid_min_fps = vid_max_fps = (int)fixedFpsValue*1000;
     }
     snprintf(str, sizeof(str), "%d,%d", min_fps, max_fps);
     LOGH("Setting preview fps range %s", str);
@@ -6853,10 +6590,11 @@ int32_t QCameraParameters::setSensorSnapshotHDR(const char *snapshotHDR)
 
             if (zzhdr_enable && (value != CAM_SENSOR_HDR_OFF)) {
                 value = CAM_SENSOR_HDR_ZIGZAG;
-                LOGH("%s: Overriding to ZZ HDR Mode", __func__);
+                LOGH("Overriding to ZZ HDR Mode");
             }
 
-            if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_SENSOR_HDR, (cam_sensor_hdr_type_t)value)) {
+            if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_SENSOR_HDR,
+              (cam_sensor_hdr_type_t)value)) {
                 return BAD_VALUE;
             }
             return NO_ERROR;
@@ -6893,19 +6631,19 @@ int32_t QCameraParameters::setVideoHDR(const char *videoHDR)
             uint8_t use_zzhdr_video = (uint8_t)atoi(zz_prop);
 
             if (use_zzhdr_video) {
-                LOGH("%s: Using ZZ HDR for video mode", __func__);
+                LOGH("Using ZZ HDR for video mode");
                 if (value)
                     value = CAM_SENSOR_HDR_ZIGZAG;
                 else
                     value = CAM_SENSOR_HDR_OFF;
-                LOGH("%s: Overriding to sensor HDR Mode to:%d", __func__, value);
+                LOGH("Overriding to sensor HDR Mode to:%d", value);
                 if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_SENSOR_HDR, (cam_sensor_hdr_type_t) value)) {
-                    LOGE("%s: Override to sensor HDR mode for video HDR failed", __func__);
+                    LOGE("Override to sensor HDR mode for video HDR failed");
                     return BAD_VALUE;
                 }
                 updateParamEntry(KEY_QC_VIDEO_HDR, videoHDR);
             } else {
-                LOGH("%s: Setting Video HDR %s", __func__, videoHDR);
+                LOGH("Setting Video HDR %s", videoHDR);
                 updateParamEntry(KEY_QC_VIDEO_HDR, videoHDR);
                 if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_VIDEO_HDR, value)) {
                     return BAD_VALUE;
@@ -7062,14 +6800,9 @@ int32_t  QCameraParameters::setISOValue(const char *isoValue)
             memset(&iso_settings, 0, sizeof(cam_intf_parm_manual_3a_t));
             iso_settings.previewOnly = FALSE;
             iso_settings.value = value;
-            if (getManualCaptureMode() != CAM_MANUAL_CAPTURE_TYPE_OFF) {
-                iso_settings.previewOnly = TRUE;
-            }
-
             if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_ISO, iso_settings)) {
                 return BAD_VALUE;
             }
-            m_isoValue = value;
             return NO_ERROR;
         }
     }
@@ -7143,38 +6876,12 @@ int32_t  QCameraParameters::setExposureTime(const char *expTimeStr)
 
             cam_intf_parm_manual_3a_t exp_settings;
             memset(&exp_settings, 0, sizeof(cam_intf_parm_manual_3a_t));
-            if (getManualCaptureMode() != CAM_MANUAL_CAPTURE_TYPE_OFF) {
-                exp_settings.previewOnly = TRUE;
-                if (expTimeMs < QCAMERA_MAX_EXP_TIME_LEVEL1) {
-                    exp_settings.value = expTimeNs;
-                } else {
-                    exp_settings.value =
-                            (int64_t)(QCAMERA_MAX_EXP_TIME_LEVEL1*1000000L);
-                }
-            } else {
-                exp_settings.previewOnly = FALSE;
-                exp_settings.value = expTimeNs;
-            }
-
-            //Based on exposure values we can decide the capture type here
-            if (getManualCaptureMode() != CAM_MANUAL_CAPTURE_TYPE_OFF) {
-                if (expTimeMs < QCAMERA_MAX_EXP_TIME_LEVEL1) {
-                    setManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_1);
-                } else if (expTimeMs < QCAMERA_MAX_EXP_TIME_LEVEL2) {
-                    setManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_2);
-                } else if (expTimeMs < QCAMERA_MAX_EXP_TIME_LEVEL4) {
-                    setManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_3);
-                } else {
-                    setManualCaptureMode(CAM_MANUAL_CAPTURE_TYPE_OFF);
-                }
-            }
-
+            exp_settings.previewOnly = FALSE;
+            exp_settings.value = expTimeNs;
             if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_EXPOSURE_TIME,
                     exp_settings)) {
                 return BAD_VALUE;
             }
-            m_expTime = expTimeNs;
-
             return NO_ERROR;
         }
     }
@@ -7218,7 +6925,7 @@ int32_t QCameraParameters::setLongshotEnable(bool enable)
         return rc;
     }
 
-    m_bLongshotEnabled = enable;
+    if (enable == true) m_bLongshotEnabled = enable;
 
     return rc;
 }
@@ -7478,56 +7185,19 @@ int32_t QCameraParameters::configureAEBracketing(cam_capture_frame_config_t &fra
 int32_t QCameraParameters::configureLowLight(cam_capture_frame_config_t &frame_config)
 {
     int32_t rc = NO_ERROR;
+    uint32_t i = 0;
+
+    rc = setCDSMode(CAM_CDS_MODE_OFF, false);
+    if (rc != NO_ERROR) {
+        LOGE("Failed to configure csd mode");
+        return rc;
+    }
 
     frame_config.num_batch = 1;
     frame_config.configs[0].num_frames = getNumOfSnapshots();
     frame_config.configs[0].type = CAM_CAPTURE_LOW_LIGHT;
     frame_config.configs[0].low_light_mode = CAM_LOW_LIGHT_ON;
     LOGH("Snapshot Count: %d", frame_config.configs[0].num_frames);
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : configureManualCapture
- *
- * DESCRIPTION: configure manual capture.
- *
- * PARAMETERS :
- *    @frame_config : output configaration structure to fill in.
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::configureManualCapture(cam_capture_frame_config_t &frame_config)
-{
-    int32_t rc = NO_ERROR;
-    uint32_t i = 0;
-
-    LOGD("E");
-    if (getManualCaptureMode()) {
-        frame_config.num_batch = 1;
-        for (i = 0; i < frame_config.num_batch; i++) {
-            frame_config.configs[i].num_frames = getNumOfSnapshots();
-            frame_config.configs[i].type = CAM_CAPTURE_MANUAL_3A;
-            if (m_expTime != 0) {
-                frame_config.configs[i].manual_3A_mode.exp_mode = CAM_SETTINGS_TYPE_ON;
-                frame_config.configs[i].manual_3A_mode.exp_time = m_expTime;
-            } else {
-                frame_config.configs[i].manual_3A_mode.exp_mode = CAM_SETTINGS_TYPE_AUTO;
-                frame_config.configs[i].manual_3A_mode.exp_time = 0;
-            }
-
-            if (m_isoValue != 0) {
-                frame_config.configs[i].manual_3A_mode.iso_mode = CAM_SETTINGS_TYPE_ON;
-                frame_config.configs[i].manual_3A_mode.iso_value = m_isoValue;
-            } else {
-                frame_config.configs[i].manual_3A_mode.iso_mode = CAM_SETTINGS_TYPE_AUTO;
-                frame_config.configs[i].manual_3A_mode.iso_value = 0;
-            }
-        }
-    }
-    LOGD("X: batch cnt = %d", frame_config.num_batch);
     return rc;
 }
 
@@ -7558,8 +7228,7 @@ int32_t QCameraParameters::configFrameCapture(bool commitSettings)
     }
 
     if (isHDREnabled() || m_bAeBracketingEnabled || m_bAFBracketingOn ||
-          m_bOptiZoomOn || m_bReFocusOn || m_LowLightLevel
-          || getManualCaptureMode()) {
+          m_bOptiZoomOn || m_bReFocusOn || m_LowLightLevel) {
         value = CAM_FLASH_MODE_OFF;
     } else if (isChromaFlashEnabled()) {
         value = CAM_FLASH_MODE_ON;
@@ -7576,13 +7245,6 @@ int32_t QCameraParameters::configFrameCapture(bool commitSettings)
     } else if (m_LowLightLevel) {
         configureLowLight (m_captureFrameConfig);
 
-        //Added reset capture type as a last batch for back-end to restore settings.
-        int32_t batch_count = m_captureFrameConfig.num_batch;
-        m_captureFrameConfig.configs[batch_count].type = CAM_CAPTURE_RESET;
-        m_captureFrameConfig.configs[batch_count].num_frames = 0;
-        m_captureFrameConfig.num_batch++;
-    } else if (getManualCaptureMode() >= CAM_MANUAL_CAPTURE_TYPE_2){
-        rc = configureManualCapture (m_captureFrameConfig);
         //Added reset capture type as a last batch for back-end to restore settings.
         int32_t batch_count = m_captureFrameConfig.num_batch;
         m_captureFrameConfig.configs[batch_count].type = CAM_CAPTURE_RESET;
@@ -7622,7 +7284,7 @@ int32_t QCameraParameters::configFrameCapture(bool commitSettings)
  *==========================================================================*/
 int32_t QCameraParameters::resetFrameCapture(bool commitSettings)
 {
-    int32_t rc = NO_ERROR;
+    int32_t rc = NO_ERROR, i = 0;
     memset(&m_captureFrameConfig, 0, sizeof(cam_capture_frame_config_t));
 
     if (commitSettings) {
@@ -7955,207 +7617,6 @@ int32_t QCameraParameters::setCDSMode(const QCameraParameters& params)
 }
 
 /*===========================================================================
- * FUNCTION   : setInitialExposureIndex
- *
- * DESCRIPTION: Set initial exposure index value
- *
- * PARAMETERS :
- *   @params  : user setting parameters
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setInitialExposureIndex(const QCameraParameters& params)
-{
-    int32_t rc = NO_ERROR;
-    int value = -1;
-    const char *str = params.get(KEY_QC_INITIAL_EXPOSURE_INDEX);
-    const char *prev_str = get(KEY_QC_INITIAL_EXPOSURE_INDEX);
-    if (str) {
-        if ((prev_str == NULL) || (strcmp(str, prev_str) != 0)) {
-            value = atoi(str);
-            LOGD("Set initial exposure index value from param = %d", value);
-            if (value >= 0) {
-                updateParamEntry(KEY_QC_INITIAL_EXPOSURE_INDEX, str);
-            }
-        }
-    } else {
-        char prop[PROPERTY_VALUE_MAX];
-        memset(prop, 0, sizeof(prop));
-        property_get("persist.camera.initial.exp.val", prop, "");
-        if ((strlen(prop) > 0) &&
-                ( (prev_str == NULL) || (strcmp(prop, prev_str) != 0))) {
-            value = atoi(prop);
-            LOGD("Set initial exposure index value from setprop = %d", value);
-            if (value >= 0) {
-                updateParamEntry(KEY_QC_INITIAL_EXPOSURE_INDEX, prop);
-            }
-        }
-    }
-
-    if (value >= 0) {
-        if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf,
-                CAM_INTF_PARM_INITIAL_EXPOSURE_INDEX, (uint32_t)value)) {
-            LOGE("Failed to update initial exposure index value");
-            rc = BAD_VALUE;
-        }
-    } else {
-        LOGD("Invalid value for initial exposure index value %d", value);
-    }
-
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : setInstantCapture
- *
- * DESCRIPTION: Set Instant Capture related params
- *
- * PARAMETERS :
- *   @params  : user setting parameters
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setInstantCapture(const QCameraParameters& params)
-{
-    int32_t rc = NO_ERROR;
-    int value = -1;
-    // Check for instant capture, this will enable instant AEC as well.
-    // This param will trigger the instant AEC param to backend
-    // And also will be useful for instant capture.
-    const char *str = params.get(KEY_QC_INSTANT_CAPTURE);
-    const char *prev_str = get(KEY_QC_INSTANT_CAPTURE);
-    if (str) {
-        if ((prev_str == NULL) || (strcmp(str, prev_str) != 0)) {
-            value = lookupAttr(INSTANT_CAPTURE_MODES_MAP,
-                    PARAM_MAP_SIZE(INSTANT_CAPTURE_MODES_MAP), str);
-            LOGD("Set instant Capture from param = %d", value);
-            if(value != NAME_NOT_FOUND) {
-                updateParamEntry(KEY_QC_INSTANT_CAPTURE, str);
-            }
-        }
-    } else {
-        char prop[PROPERTY_VALUE_MAX];
-        memset(prop, 0, sizeof(prop));
-        property_get("persist.camera.instant.capture", prop, KEY_QC_INSTANT_CAPTURE_DISABLE);
-        if ((prev_str == NULL) || (strcmp(prop, prev_str) != 0)) {
-            value = lookupAttr(INSTANT_CAPTURE_MODES_MAP,
-                    PARAM_MAP_SIZE(INSTANT_CAPTURE_MODES_MAP), prop);
-            LOGD("Set instant capture from setprop = %d", value);
-            if (value != NAME_NOT_FOUND) {
-                updateParamEntry(KEY_QC_INSTANT_CAPTURE, prop);
-            }
-        }
-    }
-
-    // Set instant AEC param to the backend for either instant capture or instant AEC
-    // 0 - disbale (normal AEC)
-    // 1 - Aggressive AEC (algo used in backend)
-    // 2 - Fast AEC (algo used in backend)
-    if (value != NAME_NOT_FOUND && value != -1) {
-        m_bInstantCapture = (value > 0)? true : false;
-        setInstantAEC((uint8_t)value, false);
-    }
-
-
-    // get frame aec bound value from setprop.
-    // This value indicates the number of frames, camera interface
-    // will wait for getting the instant capture frame.
-    // Default value set to 7.
-    // This value also indicates the number of frames, that HAL
-    // will not display and will not send preview frames to app
-    // This will be applicable only if instant capture is set.
-    if (m_bInstantCapture) {
-        char prop[PROPERTY_VALUE_MAX];
-        memset(prop, 0, sizeof(prop));
-        property_get("persist.camera.ae.capture.bound", prop, "7");
-        int32_t frame_bound = atoi(prop);
-        if (frame_bound >= 0) {
-            mAecFrameBound = (uint8_t)frame_bound;
-        } else {
-            LOGE("Invalid prop for aec frame bound %d", frame_bound);
-            rc = BAD_VALUE;
-        }
-    }
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : setInstantAEC
- *
- * DESCRIPTION: Set Instant AEC related params
- *
- * PARAMETERS :
- *   @params  : user setting parameters
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setInstantAEC(const QCameraParameters& params)
-{
-    int32_t rc = NO_ERROR;
-    int value = -1;
-
-    // Check for instant AEC only when instant capture is not enabled.
-    // Instant capture already takes care of the instant AEC as well.
-    if (!m_bInstantCapture) {
-        // Check for instant AEC. Instant AEC will only enable fast AEC.
-        // It will not enable instant capture.
-        // This param will trigger the instant AEC param to backend
-        const char *str = params.get(KEY_QC_INSTANT_AEC);
-        const char *prev_str = get(KEY_QC_INSTANT_AEC);
-        if (str) {
-            if ((prev_str == NULL) || (strcmp(str, prev_str) != 0)) {
-                value = lookupAttr(INSTANT_AEC_MODES_MAP,
-                        PARAM_MAP_SIZE(INSTANT_AEC_MODES_MAP), str);
-                LOGD("Set instant AEC from param = %d", value);
-            }
-        } else {
-            char prop[PROPERTY_VALUE_MAX];
-            memset(prop, 0, sizeof(prop));
-            property_get("persist.camera.instant.aec", prop, KEY_QC_INSTANT_AEC_DISABLE);
-            if ((prev_str == NULL) || (strcmp(prop, prev_str) != 0)) {
-                value = lookupAttr(INSTANT_AEC_MODES_MAP,
-                        PARAM_MAP_SIZE(INSTANT_AEC_MODES_MAP), prop);
-                LOGD("Set instant AEC from setprop = %d", value);
-            }
-        }
-
-        // Set instant AEC param to the backend for either instant capture or instant AEC
-        // 0 - disbale (normal AEC)
-        // 1 - Aggressive AEC (algo used in backend)
-        // 2 - Fast AEC (algo used in backend)
-        if (value != NAME_NOT_FOUND && value != -1) {
-            setInstantAEC((uint8_t)value, false);
-        }
-
-    }
-
-    // get frame aec preview skip count from setprop.
-    // This value indicates the number of frames, that HAL
-    // will not display and will not send preview frames to app
-    // Default value set to 7.
-    // This will be applicable only if instant aec is set.
-    if (m_bInstantAEC) {
-        char prop[PROPERTY_VALUE_MAX];
-        memset(prop, 0, sizeof(prop));
-        property_get("persist.camera.ae.instant.bound", prop, "7");
-        int32_t aec_frame_skip_cnt = atoi(prop);
-        if (aec_frame_skip_cnt >= 0) {
-            mAecSkipDisplayFrameBound = (uint8_t)aec_frame_skip_cnt;
-        } else {
-            LOGE("Invalid prop for aec frame bound %d", aec_frame_skip_cnt);
-            rc = BAD_VALUE;
-        }
-    }
-    return rc;
-}
-
-/*===========================================================================
  * FUNCTION   : setDISValue
  *
  * DESCRIPTION: set DIS value
@@ -8459,13 +7920,12 @@ int32_t QCameraParameters::parseGains(const char *gainStr, double &r_gain,
 {
     int32_t rc = NO_ERROR;
     char *saveptr = NULL;
-    size_t gains_size = strlen(gainStr) + 1;
-    char* gains = (char*) calloc(1, gains_size);
+    char* gains = (char*) calloc(1, strlen(gainStr) + 1);
     if (NULL == gains) {
         LOGE("No memory for gains");
         return NO_MEMORY;
     }
-    strlcpy(gains, gainStr, gains_size);
+    strlcpy(gains, gainStr, strlen(gainStr) + 1);
     char *token = strtok_r(gains, ",", &saveptr);
 
     if (NULL != token) {
@@ -8799,11 +8259,11 @@ bool QCameraParameters::isSupportedSensorHdrSize(const QCameraParameters& params
 
             if (req_w == m_pCapability->zzhdr_sizes_tbl[i].width &&
                     req_h == m_pCapability->zzhdr_sizes_tbl[i].height) {
-                LOGD("%s: Found match for %d x %d", __func__, req_w, req_h);
+                LOGD("Found match for %d x %d",req_w, req_h);
                 return true;
             }
         }
-        LOGH("%s: %d x %d is not supported for zzhdr mode", __func__, req_w, req_h);
+        LOGH("%s: %d x %d is not supported for zzhdr mode", req_w, req_h);
         return false;
     }
 
@@ -9083,36 +8543,6 @@ bool QCameraParameters::isOptiZoomEnabled()
 }
 
 /*===========================================================================
- * FUNCTION   : setNoiseReductionMode
- *
- * DESCRIPTION: set noise reduction mode
- *
- * PARAMETERS :
- *   @noiseReductionModeStr : noise reduction mode
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setNoiseReductionMode(const char *noiseReductionModeStr)
-{
-    LOGH("noiseReductionModeStr = %s", noiseReductionModeStr);
-    if (noiseReductionModeStr != NULL) {
-        int value = lookupAttr(NOISE_REDUCTION_MODES_MAP, PARAM_MAP_SIZE(NOISE_REDUCTION_MODES_MAP),
-                noiseReductionModeStr);
-        if (value != NAME_NOT_FOUND) {
-            m_bHighQualityNoiseReductionMode =
-                    !strncmp(VALUE_HIGH_QUALITY, noiseReductionModeStr, strlen(VALUE_HIGH_QUALITY));
-            updateParamEntry(KEY_QC_NOISE_REDUCTION_MODE, noiseReductionModeStr);
-            return NO_ERROR;
-        }
-    }
-    LOGE("Invalid noise reduction mode value: %s",
-            (noiseReductionModeStr == NULL) ? "NULL" : noiseReductionModeStr);
-    return BAD_VALUE;
-}
-
-/*===========================================================================
  * FUNCTION   : commitAFBracket
  *
  * DESCRIPTION: commit AF Bracket.
@@ -9291,7 +8721,6 @@ int32_t QCameraParameters::setTruePortrait(const char *truePortraitStr)
         if (value != NAME_NOT_FOUND) {
             m_bTruePortraitOn = (value != 0);
             updateParamEntry(KEY_QC_TRUE_PORTRAIT, truePortraitStr);
-            setFaceDetection(m_bFaceDetectionOn, false);
             return NO_ERROR;
         }
     }
@@ -9645,12 +9074,6 @@ int32_t QCameraParameters::updateFlash(bool commitSettings)
             return BAD_VALUE;
         }
         mFlashDaemonValue = value;
-        /* msm_flash_init() rejects every libflash_pmic.so available for this
-         * board, so a LED mode sent to the daemon never reaches the kernel
-         * flash driver.  The video-light request still has to turn the LED
-         * on, so drive the torch classdev from the HAL directly. */
-        qcamera::QCameraFlash::getInstance().setFlashMode(0,
-                value != CAM_FLASH_MODE_OFF, qcamera::LED_FIRST);
     } else {
         rc = NO_ERROR;
     }
@@ -9944,8 +9367,8 @@ int32_t QCameraParameters::getStreamFormat(cam_stream_type_t streamType,
             if (getRecordingHintValue() == true &&
                     video.width == preview.width &&
                     video.height == preview.height &&
-                    mPreviewFormat == CAM_FORMAT_YUV_420_NV21) {
-                format = CAM_FORMAT_YUV_420_NV21_VENUS;
+                    mPreviewFormat == CAM_FORMAT_YUV_420_NV12) {
+                format = CAM_FORMAT_YUV_420_NV12_VENUS;
             } else
 #endif
             format = mPreviewFormat;
@@ -9958,32 +9381,15 @@ int32_t QCameraParameters::getStreamFormat(cam_stream_type_t streamType,
         format = mAppPreviewFormat;
         break;
     case CAM_STREAM_TYPE_ANALYSIS:
-        cam_analysis_info_t analysisInfo;
-        cam_feature_mask_t featureMask;
-
-        featureMask = 0;
-        getStreamPpMask(CAM_STREAM_TYPE_ANALYSIS, featureMask);
-        ret = getAnalysisInfo(
-                ((getRecordingHintValue() == true) && fdModeInVideo()),
-                FALSE,
-                featureMask,
-                &analysisInfo);
-        if (ret != NO_ERROR) {
-            LOGE("getAnalysisInfo failed, ret = %d", ret);
-            return ret;
-        }
-
-        if (analysisInfo.hw_analysis_supported &&
-                analysisInfo.analysis_format == CAM_FORMAT_Y_ONLY) {
-            format = analysisInfo.analysis_format;
+        if (m_pCapability->analysis_recommended_format ==
+                CAM_FORMAT_Y_ONLY) {
+            format = m_pCapability->analysis_recommended_format;
         } else {
-            if (analysisInfo.hw_analysis_supported) {
-                LOGW("Invalid analysis_format %d\n",
-                        analysisInfo.analysis_format);
-            }
+            LOGW("Invalid analysis_recommended_format %d\n",
+                     m_pCapability->analysis_recommended_format);
             format = mAppPreviewFormat;
         }
-        break;
+      break;
     case CAM_STREAM_TYPE_SNAPSHOT:
         if ( mPictureFormat == CAM_FORMAT_YUV_422_NV16 ) {
             format = CAM_FORMAT_YUV_422_NV16;
@@ -10010,13 +9416,13 @@ int32_t QCameraParameters::getStreamFormat(cam_stream_type_t streamType,
             if (pFormat == 1) {
                 format = CAM_FORMAT_YUV_420_NV12_UBWC;
             } else {
-                format = CAM_FORMAT_YUV_420_NV21_VENUS;
+                format = CAM_FORMAT_YUV_420_NV12_VENUS;
             }
         } else {
 #if VENUS_PRESENT
-            format = CAM_FORMAT_YUV_420_NV21_VENUS;
+            format = CAM_FORMAT_YUV_420_NV12_VENUS;
 #else
-            format = CAM_FORMAT_YUV_420_NV21;
+            format = CAM_FORMAT_YUV_420_NV12;
 #endif
         }
         break;
@@ -10176,23 +9582,8 @@ int32_t QCameraParameters::getStreamDimension(cam_stream_type_t streamType,
         /* Analysis stream need aspect ratio as preview stream */
         getPreviewSize(&prv_dim.width, &prv_dim.height);
 
-        cam_analysis_info_t analysisInfo;
-        cam_feature_mask_t featureMask;
-
-        featureMask = 0;
-        getStreamPpMask(CAM_STREAM_TYPE_ANALYSIS, featureMask);
-        ret = getAnalysisInfo(
-                ((getRecordingHintValue() == true) && fdModeInVideo()),
-                FALSE,
-                featureMask,
-                &analysisInfo);
-        if (ret != NO_ERROR) {
-            LOGE("getAnalysisInfo failed, ret = %d", ret);
-            return ret;
-        }
-
-        max_dim.width = analysisInfo.analysis_max_res.width;
-        max_dim.height = analysisInfo.analysis_max_res.height;
+        max_dim.width = m_pCapability->analysis_max_res.width;
+        max_dim.height = m_pCapability->analysis_max_res.height;
 
         if (prv_dim.width > max_dim.width || prv_dim.height > max_dim.height) {
             double max_ratio, requested_ratio;
@@ -10458,7 +9849,7 @@ bool QCameraParameters::isVideoBuffersCached()
  *==========================================================================*/
 uint8_t QCameraParameters::getMaxUnmatchedFramesInQueue()
 {
-    return (uint8_t)(m_pCapability->min_num_pp_bufs);
+    return (uint8_t)(m_pCapability->min_num_pp_bufs + (m_nBurstNum / 10));
 }
 
 /*===========================================================================
@@ -10614,7 +10005,7 @@ uint8_t QCameraParameters::getNumOfExtraHDRInBufsIfNeeded()
         numOfBufs--; // Only additional buffers need to be returned
     }
 
-    return (uint8_t)(numOfBufs);
+    return (uint8_t)(numOfBufs * getBurstNum());
 }
 
 /*===========================================================================
@@ -10634,7 +10025,22 @@ uint8_t QCameraParameters::getNumOfExtraHDROutBufsIfNeeded()
         numOfBufs++;
     }
 
-    return (uint8_t)(numOfBufs);
+    return (uint8_t)(numOfBufs * getBurstNum());
+}
+
+/*===========================================================================
+ * FUNCTION   : getBurstNum
+ *
+ * DESCRIPTION: get burst number of snapshot
+ *
+ * PARAMETERS : none
+ *
+ * RETURN     : number of burst
+ *==========================================================================*/
+uint8_t QCameraParameters::getBurstNum()
+{
+    LOGH("m_nBurstNum = %d", m_nBurstNum);
+    return m_nBurstNum;
 }
 
 /*===========================================================================
@@ -10747,15 +10153,9 @@ bool QCameraParameters::useJpegExifRotation() {
     char exifRotation[PROPERTY_VALUE_MAX];
 
     property_get("persist.camera.exif.rotation", exifRotation, "off");
-
     if (!strcmp(exifRotation, "on")) {
         return true;
     }
-
-    if (!(m_pCapability->qcom_supported_feature_mask & CAM_QCOM_FEATURE_ROTATION)) {
-        return true;
-    }
-
     return false;
 }
 
@@ -10978,7 +10378,7 @@ int32_t QCameraParameters::getExifGpsProcessingMethod(char *gpsProcessingMethod,
     if(str != NULL) {
         memcpy(gpsProcessingMethod, ExifAsciiPrefix, EXIF_ASCII_PREFIX_SIZE);
         count = EXIF_ASCII_PREFIX_SIZE;
-        strlcpy(gpsProcessingMethod + EXIF_ASCII_PREFIX_SIZE, str, GPS_PROCESSING_METHOD_SIZE);
+        strlcpy(gpsProcessingMethod + EXIF_ASCII_PREFIX_SIZE, str, strlen(str)+1);
         count += (uint32_t)strlen(str);
         gpsProcessingMethod[count++] = '\0'; // increase 1 for the last NULL char
         return NO_ERROR;
@@ -11334,24 +10734,13 @@ int32_t QCameraParameters::setFaceDetection(bool enabled, bool initCommit)
         if (getRecordingHintValue() > 0) {
             faceProcMask = 0;
             faceProcMask |= CAM_FACE_PROCESS_MASK_FOCUS;
-            if (fdModeInVideo() == CAM_FACE_PROCESS_MASK_DETECTION) {
-                faceProcMask |= CAM_FACE_PROCESS_MASK_DETECTION;
-            }
         } else {
             faceProcMask |= CAM_FACE_PROCESS_MASK_FOCUS;
             faceProcMask |= CAM_FACE_PROCESS_MASK_DETECTION;
         }
-        if (isTruePortraitEnabled()) {
-            LOGL("QCameraParameters::setFaceDetection trueportrait enabled");
-            faceProcMask |= CAM_FACE_PROCESS_MASK_GAZE;
-        } else {
-            LOGL("QCameraParameters::setFaceDetection trueportrait disabled");
-            faceProcMask &= ~CAM_FACE_PROCESS_MASK_GAZE;
-        }
     } else {
         faceProcMask &= ~(CAM_FACE_PROCESS_MASK_DETECTION
-                | CAM_FACE_PROCESS_MASK_FOCUS
-                | CAM_FACE_PROCESS_MASK_GAZE);
+                | CAM_FACE_PROCESS_MASK_FOCUS);
     }
 
     if(m_nFaceProcMask == faceProcMask) {
@@ -11452,19 +10841,7 @@ int32_t QCameraParameters::setFrameSkip(enum msm_vfe_frame_skip_pattern pattern)
 int32_t QCameraParameters::updateRAW(cam_dimension_t max_dim)
 {
     int32_t rc = NO_ERROR;
-    cam_dimension_t raw_dim, pic_dim;
-
-    // If offline raw is enabled, check the dimensions from Picture size since snapshot
-    // stream is not added but final JPEG is required of snapshot size
-    if (getofflineRAW()) {
-        getStreamDimension(CAM_STREAM_TYPE_SNAPSHOT, pic_dim);
-        if (pic_dim.width > max_dim.width) {
-            max_dim.width = pic_dim.width;
-        }
-        if (pic_dim.height > max_dim.height) {
-            max_dim.height = pic_dim.height;
-        }
-    }
+    cam_dimension_t raw_dim;
 
     if (max_dim.width == 0 || max_dim.height == 0) {
         max_dim = m_pCapability->raw_dim[0];
@@ -11835,38 +11212,6 @@ const cam_sync_related_sensors_event_info_t*
 }
 
 /*===========================================================================
- * FUNCTION   : setFrameSyncEnabled
- *
- * DESCRIPTION: sets whether frame sync is enabled
- *
- * PARAMETERS :
- *   @enable  : flag whether to enable or disable frame sync
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setFrameSyncEnabled(bool enable)
-{
-    m_bFrameSyncEnabled = enable;
-    return NO_ERROR;
-}
-
-/*===========================================================================
- * FUNCTION   : isFrameSyncEnabled
- *
- * DESCRIPTION: returns whether frame sync is enabled
- *
- * PARAMETERS :none
- *
- * RETURN     : bool indicating whether frame sync is enabled
- *==========================================================================*/
-bool QCameraParameters::isFrameSyncEnabled(void)
-{
-    return m_bFrameSyncEnabled;
-}
-
-/*===========================================================================
  * FUNCTION   : bundleRelatedCameras
  *
  * DESCRIPTION: send trigger for bundling related camera sessions in the server
@@ -12137,6 +11482,7 @@ int32_t QCameraParameters::commitParamChanges()
 QCameraParameters::QCameraReprocScaleParam::QCameraReprocScaleParam()
   : mScaleEnabled(false),
     mIsUnderScaling(false),
+    mScaleDirection(0),
     mNeedScaleCnt(0),
     mSensorSizeTblCnt(0),
     mSensorSizeTbl(NULL),
@@ -12592,7 +11938,7 @@ int32_t QCameraParameters::setEztune()
  *==========================================================================*/
 bool QCameraParameters::isHDREnabled()
 {
-    return ((m_bHDREnabled || m_HDRSceneEnabled));
+    return ((m_nBurstNum == 1) && (m_bHDREnabled || m_HDRSceneEnabled));
 }
 
 /*===========================================================================
@@ -12638,21 +11984,6 @@ bool QCameraParameters::isDISEnabled()
 cam_is_type_t QCameraParameters::getISType()
 {
     return mIsType;
-}
-
-/*===========================================================================
-* FUNCTION   : getPreviewISType
-*
-* DESCRIPTION: returns IS type for preview
-*
-* PARAMETERS : none
-*
-* RETURN     : IS type
-*
-*==========================================================================*/
-cam_is_type_t QCameraParameters::getPreviewISType()
-{
-    return mIsTypePreview;
 }
 
 /*===========================================================================
@@ -12748,6 +12079,12 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
     stream_config_info.min_stride     = m_pCapability->min_stride;
     stream_config_info.min_scanline   = m_pCapability->min_scanline;
     stream_config_info.batch_size = getBufBatchCount();
+    LOGH("buf_alignment=%d stride X scan=%dx%d batch size = %d\n",
+            m_pCapability->buf_alignment,
+            m_pCapability->min_stride,
+            m_pCapability->min_scanline,
+            stream_config_info.batch_size);
+
 
     property_get("persist.camera.raw_yuv", value, "0");
     raw_yuv = atoi(value) > 0 ? true : false;
@@ -12766,9 +12103,9 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
 
         stream_config_info.type[stream_config_info.num_streams] =
                 CAM_STREAM_TYPE_ANALYSIS;
-        updatePpFeatureMask(CAM_STREAM_TYPE_ANALYSIS);
         getStreamDimension(CAM_STREAM_TYPE_ANALYSIS,
                 stream_config_info.stream_sizes[stream_config_info.num_streams]);
+        updatePpFeatureMask(CAM_STREAM_TYPE_ANALYSIS);
         stream_config_info.postprocess_mask[stream_config_info.num_streams] =
                 mStreamPpMask[CAM_STREAM_TYPE_ANALYSIS];
         getStreamFormat(CAM_STREAM_TYPE_ANALYSIS,
@@ -12810,14 +12147,10 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                 // Make default value for IS_TYPE as IS_TYPE_EIS_2_0
                 property_get("persist.camera.is_type", value, "4");
                 mIsType = static_cast<cam_is_type_t>(atoi(value));
-                // Make default value for preview IS_TYPE as IS_TYPE_EIS_2_0
-                property_get("persist.camera.is_type_preview", value, "4");
-                mIsTypePreview = static_cast<cam_is_type_t>(atoi(value));
             } else {
                 mIsType = IS_TYPE_NONE;
-                mIsTypePreview = IS_TYPE_NONE;
             }
-            stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
+            stream_config_info.is_type = mIsType;
             stream_config_info.type[stream_config_info.num_streams] =
                     CAM_STREAM_TYPE_SNAPSHOT;
             getStreamDimension(CAM_STREAM_TYPE_SNAPSHOT,
@@ -12828,7 +12161,7 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
             getStreamFormat(CAM_STREAM_TYPE_SNAPSHOT,
                         stream_config_info.format[stream_config_info.num_streams]);
             stream_config_info.num_streams++;
-            stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
+
             stream_config_info.type[stream_config_info.num_streams] =
                     CAM_STREAM_TYPE_VIDEO;
             getStreamDimension(CAM_STREAM_TYPE_VIDEO,
@@ -12844,12 +12177,12 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
         /* Analysis stream is needed by DCRF regardless of recording hint */
         if ((getDcrf() == true) ||
                 (getRecordingHintValue() != true) ||
-                (fdModeInVideo())) {
+                (isFDInVideoEnabled())) {
             stream_config_info.type[stream_config_info.num_streams] =
                     CAM_STREAM_TYPE_ANALYSIS;
-            updatePpFeatureMask(CAM_STREAM_TYPE_ANALYSIS);
             getStreamDimension(CAM_STREAM_TYPE_ANALYSIS,
                     stream_config_info.stream_sizes[stream_config_info.num_streams]);
+            updatePpFeatureMask(CAM_STREAM_TYPE_ANALYSIS);
             stream_config_info.postprocess_mask[stream_config_info.num_streams] =
                     mStreamPpMask[CAM_STREAM_TYPE_ANALYSIS];
             getStreamFormat(CAM_STREAM_TYPE_ANALYSIS,
@@ -12866,7 +12199,6 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                 mStreamPpMask[CAM_STREAM_TYPE_PREVIEW];
         getStreamFormat(CAM_STREAM_TYPE_PREVIEW,
                     stream_config_info.format[stream_config_info.num_streams]);
-        stream_config_info.is_type[stream_config_info.num_streams] = mIsTypePreview;
         stream_config_info.num_streams++;
 
         if (isUBWCEnabled() && getRecordingHintValue() != true) {
@@ -12882,7 +12214,6 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                         mStreamPpMask[CAM_STREAM_TYPE_CALLBACK];
                 getStreamFormat(CAM_STREAM_TYPE_CALLBACK,
                         stream_config_info.format[stream_config_info.num_streams]);
-                stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
                 stream_config_info.num_streams++;
             }
         }
@@ -12899,7 +12230,6 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                         mStreamPpMask[CAM_STREAM_TYPE_SNAPSHOT];
                 getStreamFormat(CAM_STREAM_TYPE_SNAPSHOT,
                         stream_config_info.format[stream_config_info.num_streams]);
-                stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
                 stream_config_info.num_streams++;
             }
 
@@ -12913,7 +12243,6 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                         mStreamPpMask[CAM_STREAM_TYPE_PREVIEW];
                 getStreamFormat(CAM_STREAM_TYPE_PREVIEW,
                         stream_config_info.format[stream_config_info.num_streams]);
-                stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
                 stream_config_info.num_streams++;
             } else {
                 stream_config_info.type[stream_config_info.num_streams] =
@@ -12925,7 +12254,6 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                         mStreamPpMask[CAM_STREAM_TYPE_POSTVIEW];
                 getStreamFormat(CAM_STREAM_TYPE_POSTVIEW,
                         stream_config_info.format[stream_config_info.num_streams]);
-                stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
                 stream_config_info.num_streams++;
             }
         } else {
@@ -12939,24 +12267,12 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
                     mStreamPpMask[CAM_STREAM_TYPE_RAW];
             getStreamFormat(CAM_STREAM_TYPE_RAW,
                     stream_config_info.format[stream_config_info.num_streams]);
-            stream_config_info.is_type[stream_config_info.num_streams] = mIsType;
             stream_config_info.num_streams++;
         }
     }
-
-    if ((!raw_capture) && ((getofflineRAW() && !getRecordingHintValue())
-            || (raw_yuv))) {
+    if (raw_yuv && !raw_capture && (isZSLMode() ||
+            (getofflineRAW() && isCapture && !getRecordingHintValue()))) {
         cam_dimension_t max_dim = {0,0};
-        // Find the Maximum dimension admong all the streams
-        for (uint32_t j = 0; j < stream_config_info.num_streams; j++) {
-            if (stream_config_info.stream_sizes[j].width > max_dim.width) {
-                max_dim.width = stream_config_info.stream_sizes[j].width;
-            }
-            if (stream_config_info.stream_sizes[j].height > max_dim.height) {
-                max_dim.height = stream_config_info.stream_sizes[j].height;
-            }
-        }
-        LOGH("Max Dimension = %d X %d", max_dim.width, max_dim.height);
         updateRAW(max_dim);
         stream_config_info.type[stream_config_info.num_streams] =
                 CAM_STREAM_TYPE_RAW;
@@ -12970,7 +12286,7 @@ bool QCameraParameters::setStreamConfigure(bool isCapture,
         stream_config_info.num_streams++;
     }
     for (uint32_t k = 0; k < stream_config_info.num_streams; k++) {
-        LOGI("STREAM INFO : type %d, wxh: %d x %d, pp_mask: 0x%llx Format = %d",
+        LOGI("STREAM INFO : type %d, wxh: %d x %d, pp_mask: 0x%x Format = %d",
                 stream_config_info.type[k],
                 stream_config_info.stream_sizes[k].width,
                 stream_config_info.stream_sizes[k].height,
@@ -13061,7 +12377,7 @@ int32_t QCameraParameters::addOnlineRotation(uint32_t rotation, uint32_t streamI
  * RETURN     : true: needed
  *              false: no need
  *==========================================================================*/
-bool QCameraParameters::needThumbnailReprocess(cam_feature_mask_t *pFeatureMask)
+bool QCameraParameters::needThumbnailReprocess(uint32_t *pFeatureMask)
 {
     if (isUbiFocusEnabled() || isChromaFlashEnabled() ||
             isOptiZoomEnabled() || isUbiRefocus() ||
@@ -13120,11 +12436,9 @@ uint8_t QCameraParameters::getNumOfExtraBuffersForImageProc()
         } else {
             numOfBufs += m_pCapability->stillmore_settings_need.burst_count - 1;
         }
-    } else if (isOEMFeatEnabled()) {
-        numOfBufs += 1;
     }
 
-    return (uint8_t)(numOfBufs);
+    return (uint8_t)(numOfBufs * getBurstNum());
 }
 
 /*===========================================================================
@@ -13327,33 +12641,26 @@ int32_t QCameraParameters::updateDebugLevel()
  *
  * DESCRIPTION: Function to decide Offline RAW feature.
  *
- * PARAMETERS :
- *  @raw_value: offline raw value to set.
+ * PARAMETERS : none
  *
  * RETURN     : none
  *==========================================================================*/
-void QCameraParameters::setOfflineRAW(bool raw_value)
+void QCameraParameters::setOfflineRAW()
 {
-    char value[PROPERTY_VALUE_MAX];
-    bool raw_yuv = false;
-    bool offlineRaw = false;
+   char value[PROPERTY_VALUE_MAX];
+   bool raw_yuv = false;
+   bool offlineRaw = false;
 
-    if (raw_value) {
-        mOfflineRAW = true;
-        LOGH("Offline Raw  %d", mOfflineRAW);
-        return;
-    }
-
-    property_get("persist.camera.raw_yuv", value, "0");
-    raw_yuv = atoi(value) > 0 ? true : false;
-    property_get("persist.camera.offlineraw", value, "0");
-    offlineRaw = atoi(value) > 0 ? true : false;
-    if ((raw_yuv || isRdiMode()) && offlineRaw) {
-        mOfflineRAW = true;
-    } else {
-        mOfflineRAW = false;
-    }
-    LOGH("Offline Raw  %d", mOfflineRAW);
+   property_get("persist.camera.raw_yuv", value, "0");
+   raw_yuv = atoi(value) > 0 ? true : false;
+   property_get("persist.camera.offlineraw", value, "0");
+   offlineRaw = atoi(value) > 0 ? true : false;
+   if((raw_yuv || isRdiMode()) && offlineRaw){
+       mOfflineRAW = true;
+   }else{
+       mOfflineRAW = false;
+   }
+   LOGH("Offline Raw %d", mOfflineRAW);
 }
 
 /*===========================================================================
@@ -13370,7 +12677,7 @@ void QCameraParameters::setOfflineRAW(bool raw_value)
  *==========================================================================*/
 int32_t QCameraParameters::updatePpFeatureMask(cam_stream_type_t stream_type) {
 
-    cam_feature_mask_t feature_mask = 0;
+    uint32_t feature_mask = 0;
 
     if (stream_type >= CAM_STREAM_TYPE_MAX) {
         LOGE("Error!! stream type: %d not valid", stream_type);
@@ -13382,13 +12689,6 @@ int32_t QCameraParameters::updatePpFeatureMask(cam_stream_type_t stream_type) {
             (stream_type == CAM_STREAM_TYPE_PREVIEW && getRecordingHintValue() &&
             isPreviewSeeMoreRequired()))) {
        feature_mask |= CAM_QCOM_FEATURE_LLVD;
-    }
-
-    if (isHighQualityNoiseReductionMode() &&
-            ((stream_type == CAM_STREAM_TYPE_VIDEO) ||
-            (stream_type == CAM_STREAM_TYPE_PREVIEW && getRecordingHintValue() &&
-            isPreviewSeeMoreRequired()))) {
-        feature_mask |= CAM_QTI_FEATURE_SW_TNR;
     }
 
     // Do not enable feature mask for ZSL/non-ZSL/liveshot snapshot except for 4K2k case
@@ -13450,18 +12750,15 @@ int32_t QCameraParameters::updatePpFeatureMask(cam_stream_type_t stream_type) {
     feature_mask |= config.feature_mask;
 
     // Dual Camera scenarios
-    // all feature masks are disabled for preview and analysis streams for aux session
+    // all feature masks are disabled for preview and analysis streams
+    // for aux session
     // all required feature masks for aux session preview and analysis streams need
     // to be enabled explicitly here
-    ///@note When aux camera is of bayer type, keep pp mask as is or we'd run
-    ///      into stream mapping problems. YUV sensor is marked as interleaved and has
-    ///      preferred mapping setup so we don't see any mapping issues.
     if (m_relCamSyncInfo.sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
         if (((CAM_STREAM_TYPE_ANALYSIS == stream_type) ||
                 (CAM_STREAM_TYPE_PREVIEW == stream_type)) &&
-                (m_relCamSyncInfo.mode == CAM_MODE_SECONDARY) &&
-                (m_pCapability->sensor_type.sens_type == CAM_SENSOR_YUV)) {
-            LOGH("Disabling all pp feature masks for aux preview and "
+                (m_relCamSyncInfo.mode == CAM_MODE_SECONDARY)) {
+            LOGH("%s: Disabling all pp feature masks for aux preview and "
                     "analysis streams");
             feature_mask = 0;
         }
@@ -13475,34 +12772,9 @@ int32_t QCameraParameters::updatePpFeatureMask(cam_stream_type_t stream_type) {
         }
     }
 
-    // Preview assisted autofocus needs to be supported for
-    // callback, preview, or video streams
-    cam_color_filter_arrangement_t filter_arrangement;
-    filter_arrangement = m_pCapability->color_arrangement;
-    switch (filter_arrangement) {
-    case CAM_FILTER_ARRANGEMENT_RGGB:
-    case CAM_FILTER_ARRANGEMENT_GRBG:
-    case CAM_FILTER_ARRANGEMENT_GBRG:
-    case CAM_FILTER_ARRANGEMENT_BGGR:
-        if ((stream_type == CAM_STREAM_TYPE_CALLBACK) ||
-            (stream_type == CAM_STREAM_TYPE_PREVIEW) ||
-            (stream_type == CAM_STREAM_TYPE_VIDEO && getISType() != IS_TYPE_EIS_3_0)) {
-                feature_mask |= CAM_QCOM_FEATURE_PAAF;
-        }
-        break;
-    case CAM_FILTER_ARRANGEMENT_Y:
-        if (stream_type == CAM_STREAM_TYPE_ANALYSIS) {
-            feature_mask |= CAM_QCOM_FEATURE_PAAF;
-            LOGH("add PAAF mask to feature_mask for mono device");
-        }
-        break;
-    default:
-        break;
-    }
-
     // Store stream feature mask
     setStreamPpMask(stream_type, feature_mask);
-    LOGH("stream type: %d, pp_mask: 0x%llx", stream_type, feature_mask);
+    LOGH("stream type: %d, pp_mask: 0x%x", stream_type, feature_mask);
 
     return NO_ERROR;
 }
@@ -13520,7 +12792,7 @@ int32_t QCameraParameters::updatePpFeatureMask(cam_stream_type_t stream_type) {
  *              int32_t type of status
  *==========================================================================*/
 int32_t QCameraParameters::setStreamPpMask(cam_stream_type_t stream_type,
-        cam_feature_mask_t pp_mask) {
+        uint32_t pp_mask) {
 
     if(stream_type >= CAM_STREAM_TYPE_MAX) {
         return BAD_TYPE;
@@ -13543,7 +12815,7 @@ int32_t QCameraParameters::setStreamPpMask(cam_stream_type_t stream_type,
  *              int32_t type of status
  *==========================================================================*/
 int32_t QCameraParameters::getStreamPpMask(cam_stream_type_t stream_type,
-        cam_feature_mask_t &pp_mask) {
+        uint32_t &pp_mask) {
 
     if(stream_type >= CAM_STREAM_TYPE_MAX) {
         return BAD_TYPE;
@@ -13551,27 +12823,6 @@ int32_t QCameraParameters::getStreamPpMask(cam_stream_type_t stream_type,
 
     pp_mask = mStreamPpMask[stream_type];
     return NO_ERROR;
-}
-
-/*===========================================================================
- * FUNCTION   : isMultiPassReprocessing
- *
- * DESCRIPTION: Read setprop to enable/disable multipass
- *
- * PARAMETERS : none
- *
- * RETURN     : TRUE  -- If enabled
- *              FALSE  -- disabled
- *==========================================================================*/
-bool QCameraParameters::isMultiPassReprocessing()
-{
-    char value[PROPERTY_VALUE_MAX];
-    int multpass = 0;
-
-    property_get("persist.camera.multi_pass", value, "0");
-    multpass = atoi(value);
-
-    return (multpass == 0)? FALSE : TRUE;
 }
 
 /*===========================================================================
@@ -13586,21 +12837,19 @@ bool QCameraParameters::isMultiPassReprocessing()
 void QCameraParameters::setReprocCount()
 {
     mTotalPPCount = 1; //Default reprocessing Pass count
+    char value[PROPERTY_VALUE_MAX];
+    int multpass = 0;
 
-    if (getManualCaptureMode() >=
-            CAM_MANUAL_CAPTURE_TYPE_3) {
-        LOGD("Additional post processing enabled for manual capture");
-        mTotalPPCount++;
-    }
-
-    if (!isMultiPassReprocessing()) {
+    property_get("persist.camera.multi_pass", value, "0");
+    multpass = atoi(value);
+    if ( multpass == 0 ) {
         return;
     }
 
     if ((getZoomLevel() != 0)
             && (getBurstCountForAdvancedCapture()
             == getNumOfSnapshots())) {
-        LOGD("2 Pass postprocessing enabled");
+        LOGW("Zoom Present. Need 2nd pass for post processing");
         mTotalPPCount++;
     }
 }
@@ -13796,7 +13045,7 @@ void QCameraParameters::setVideoBatchSize()
  *
  * RETURN     :  error value
  *==========================================================================*/
-int32_t QCameraParameters::setCustomParams(__unused const QCameraParameters& params)
+int32_t QCameraParameters::setCustomParams(const QCameraParameters& params)
 {
     int32_t rc = NO_ERROR;
 
@@ -13872,6 +13121,9 @@ String8 QCameraParameters::dump()
 
     snprintf(s, 128, "getNumOfExtraHDROutBufsIfNeeded: %d\n",
         getNumOfExtraHDROutBufsIfNeeded());
+    str += s;
+
+    snprintf(s, 128, "getBurstNum: %d\n", getBurstNum());
     str += s;
 
     snprintf(s, 128, "getRecordingHintValue: %d\n", getRecordingHintValue());
@@ -13979,7 +13231,7 @@ uint8_t QCameraParameters::getNumOfExtraBuffersForVideo()
 {
     uint8_t numOfBufs = 0;
 
-    if (isSeeMoreEnabled() || isHighQualityNoiseReductionMode()) {
+    if (isSeeMoreEnabled()) {
         numOfBufs = 1;
     }
 
@@ -14000,8 +13252,7 @@ uint8_t QCameraParameters::getNumOfExtraBuffersForPreview()
 {
     uint8_t numOfBufs = 0;
 
-    if ((isSeeMoreEnabled() || isHighQualityNoiseReductionMode())
-            && !isZSLMode() && getRecordingHintValue()) {
+    if (isSeeMoreEnabled() && !isZSLMode() && getRecordingHintValue()) {
         numOfBufs = 1;
     }
 
@@ -14132,70 +13383,29 @@ void QCameraParameters::setLowLightCapture()
 }
 
 /*===========================================================================
- * FUNCTION   : fdModeInVideo
+ * FUNCTION   : isFDInVideoEnabled
  *
  * DESCRIPTION: FD in Video change
  *
  * PARAMETERS : none
  *
- * RETURN     : FD Mode in Video
- *              0 : If FD in Video disabled
- *              1 : If FD in Video enabled for Detection, focus
- *              2 : If FD in Video enabled only for focus
+ * RETURN     : TRUE  : If FD in Video enabled
+ *              FALSE : If FD in Video disabled
  *==========================================================================*/
-uint8_t QCameraParameters::fdModeInVideo()
+bool QCameraParameters::isFDInVideoEnabled()
 {
     char value[PROPERTY_VALUE_MAX];
-    uint8_t fdvideo = 0;
+    bool fdvideo = FALSE;
+
+    if (!m_pCapability->hw_analysis_supported) {
+        return FALSE;
+    }
 
     property_get("persist.camera.fdvideo", value, "0");
-    fdvideo = (atoi(value) > 0) ? atoi(value) : 0;
+    fdvideo = (atoi(value) > 0) ? TRUE : FALSE;
 
-    LOGD("FD mode in Video : %d", fdvideo);
+    LOGD("FD in Video enabled : %d", fdvideo);
     return fdvideo;
-}
-
-/*===========================================================================
- * FUNCTION   : setManualCaptureMode
- *
- * DESCRIPTION: Function to set Manual capture modes
- *
- * PARAMETERS :
- *   @mode : Capture mode configured
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setManualCaptureMode(QCameraManualCaptureModes mode)
-{
-    int32_t rc = NO_ERROR;
-    char value[PROPERTY_VALUE_MAX];
-    int8_t count = 0;
-
-    property_get("persist.camera.manual.capture", value, "0");
-    count = atoi(value);
-
-    if (count) {
-        if (mode == CAM_MANUAL_CAPTURE_TYPE_OFF) {
-            m_ManualCaptureMode = CAM_MANUAL_CAPTURE_TYPE_1;
-        } else {
-            m_ManualCaptureMode = mode;
-        }
-    } else {
-        m_ManualCaptureMode = CAM_MANUAL_CAPTURE_TYPE_OFF;
-    }
-
-    if (m_ManualCaptureMode == CAM_MANUAL_CAPTURE_TYPE_2) {
-        setOfflineRAW(FALSE);
-    } else if (m_ManualCaptureMode >= CAM_MANUAL_CAPTURE_TYPE_3) {
-        setOfflineRAW(TRUE);
-    } else {
-        setOfflineRAW(FALSE);
-    }
-    setReprocCount();
-    LOGH("Manual capture mode - %d", m_ManualCaptureMode);
-    return rc;
 }
 
 /*===========================================================================
@@ -14244,140 +13454,6 @@ bool QCameraParameters::isUnderReprocScaling()
 int32_t QCameraParameters::getPicSizeFromAPK(int &width, int &height)
 {
     return m_reprocScaleParam.getPicSizeFromAPK(width, height);
-}
-
-
-
-/*===========================================================================
- * FUNCTION   : setDualLedCalibration
- *
- * DESCRIPTION: set dual led calibration
- *
- * PARAMETERS :
- *   @params  : user setting parameters
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setDualLedCalibration(
-        __unused const QCameraParameters& params)
-{
-    char value[PROPERTY_VALUE_MAX];
-    int32_t calibration = 0;
-
-    memset(value, 0, sizeof(value));
-    property_get("persist.camera.dual_led_calib", value, "0");
-    calibration = atoi(value);
-    if (calibration != m_dualLedCalibration) {
-      m_dualLedCalibration = calibration;
-      LOGD("%s:updating calibration=%d m_dualLedCalibration=%d",
-        __func__, calibration, m_dualLedCalibration);
-
-      if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf,
-               CAM_INTF_PARM_DUAL_LED_CALIBRATION,
-               m_dualLedCalibration)) {
-          LOGE("%s:Failed to update dual led calibration param", __func__);
-          return BAD_VALUE;
-      }
-    }
-    return NO_ERROR;
-}
-
-/*===========================================================================
- * FUNCTION   : setinstantAEC
- *
- * DESCRIPTION: set instant AEC value to backend
- *
- * PARAMETERS :
- *   @value : instant aec enabled or not.
- *            0 - disable
- *            1 - Enable and set agressive AEC algo to the backend
- *            2 - Enable and set fast AEC algo to the backend
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setInstantAEC(uint8_t value, bool initCommit)
-{
-    if (initCommit) {
-        if (initBatchUpdate(m_pParamBuf) < 0) {
-            LOGE("Failed to initialize group update table");
-            return FAILED_TRANSACTION;
-        }
-    }
-
-    int32_t rc = NO_ERROR;
-    if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf, CAM_INTF_PARM_INSTANT_AEC, value)) {
-        LOGE("Failed to instant aec value");
-        return BAD_VALUE;
-    }
-
-    // set the new value
-    char val[8];
-    snprintf(val, sizeof(val), "%d", value);
-    updateParamEntry(KEY_QC_INSTANT_AEC, val);
-
-    if (initCommit) {
-        rc = commitSetBatch();
-        if (NO_ERROR != rc) {
-            LOGE("Failed to instant aec value");
-            return rc;
-        }
-    }
-
-    LOGD(" Instant AEC value set to backend %d", value);
-    m_bInstantAEC = value;
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : setAdvancedCaptureMode
- *
- * DESCRIPTION: set advanced capture mode
- *
- * PARAMETERS : none
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::setAdvancedCaptureMode()
-{
-    uint8_t value = isAdvCamFeaturesEnabled();
-    LOGD("updating advanced capture mode value to %d",value);
-    if (ADD_SET_PARAM_ENTRY_TO_BATCH(m_pParamBuf,
-            CAM_INTF_PARM_ADV_CAPTURE_MODE, value)) {
-        LOGE("Failed to set advanced capture mode param");
-        return BAD_VALUE;
-    }
-    return NO_ERROR;
-}
-
-/*===========================================================================
- * FUNCTION   : getAnalysisInfo
- *
- * DESCRIPTION: Get the Analysis information based on
- *     current mode and feature mask
- *
- * PARAMETERS :
- *   @fdVideoEnabled : Whether fdVideo enabled currently
- *   @videoEnabled   : Whether hal3 or hal1
- *   @featureMask    : Feature mask
- *   @analysis_info  : Analysis info to be filled
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCameraParameters::getAnalysisInfo(
-        bool fdVideoEnabled,
-        bool hal3,
-        cam_feature_mask_t featureMask,
-        cam_analysis_info_t *pAnalysisInfo)
-{
-    return mCommon.getAnalysisInfo(fdVideoEnabled, hal3, featureMask, pAnalysisInfo);
 }
 
 }; // namespace qcamera

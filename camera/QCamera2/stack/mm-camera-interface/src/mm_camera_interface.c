@@ -1,4 +1,4 @@
-/* Copyright (c) 2012-2016, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2012-2015, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -27,24 +27,19 @@
  *
  */
 
-// To remove
-#include <cutils/properties.h>
-
-// System dependencies
 #include <pthread.h>
 #include <errno.h>
+#include <sys/ioctl.h>
+#include <sys/types.h>
+#include <sys/stat.h>
 #include <fcntl.h>
-#include <stdlib.h>
+#include <poll.h>
 #include <linux/media.h>
+#include <signal.h>
 #include <media/msm_cam_sensor.h>
-#include <unistd.h>
+#include <cutils/properties.h>
+#include <stdlib.h>
 
-#define IOCTL_H <SYSTEM_HEADER_PREFIX/ioctl.h>
-#include IOCTL_H
-
-#define EXTRA_ENTRY 6
-
-// Camera dependencies
 #include "mm_camera_dbg.h"
 #include "mm_camera_interface.h"
 #include "mm_camera_sock.h"
@@ -52,14 +47,13 @@
 
 static pthread_mutex_t g_intf_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static mm_camera_ctrl_t g_cam_ctrl;
+static mm_camera_ctrl_t g_cam_ctrl = {0, {{0}}, {0}, {{0}}, {0}, {0}, {0}};
 
 static pthread_mutex_t g_handler_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint16_t g_handler_history_count = 0; /* history count for handler */
 
-#define CAM_SENSOR_FACING_MASK (1U<<16) // 16th (starting from 0) bit tells its a BACK or FRONT camera
-#define CAM_SENSOR_TYPE_MASK (1U<<24)   // 24th (starting from 0) bit tells its a MAIN or AUX camera
-#define CAM_SENSOR_FORMAT_MASK (1U<<25) // 25th (starting from 0) bit tells its YUV sensor or not
+#define CAM_SENSOR_TYPE_MASK (1U<<24) // 24th (starting from 0) bit tells its a MAIN or AUX camera
+#define CAM_SENSOR_FORMAT_MASK (1U<<25) // 25th(starting from 0) bit tells its YUV sensor or not
 
 /*===========================================================================
  * FUNCTION   : mm_camera_util_generate_handler
@@ -1545,16 +1539,9 @@ void get_sensor_info()
                 entity.group_id == MSM_CAMERA_SUBDEV_SENSOR) {
                 temp = entity.flags >> 8;
                 mount_angle = (temp & 0xFF) * 90;
-                facing = ((entity.flags & CAM_SENSOR_FACING_MASK) ?
-                        CAMERA_FACING_FRONT:CAMERA_FACING_BACK);
-                /* TODO: Need to revisit this logic if front AUX is available. */
-                if ((unsigned int)facing == CAMERA_FACING_FRONT) {
-                    type = CAM_TYPE_STANDALONE;
-                } else if (entity.flags & CAM_SENSOR_TYPE_MASK) {
-                    type = CAM_TYPE_AUX;
-                } else {
-                    type = CAM_TYPE_MAIN;
-                }
+                facing = (temp & 0xFF00) >> 8;
+                type = ((entity.flags & CAM_SENSOR_TYPE_MASK) ?
+                        CAM_TYPE_AUX:CAM_TYPE_MAIN);
                 is_yuv = ((entity.flags & CAM_SENSOR_FORMAT_MASK) ?
                         CAM_SENSOR_YUV:CAM_SENSOR_RAW);
                 LOGL("index = %u flag = %x mount_angle = %u "
@@ -1592,6 +1579,8 @@ void get_sensor_info()
 void sort_camera_info(int num_cam)
 {
     int idx = 0, i;
+    int8_t is_dual_cam = 0, is_aux_cam_exposed = 0;
+    char prop[PROPERTY_VALUE_MAX];
     struct camera_info temp_info[MM_CAMERA_MAX_NUM_SENSORS];
     cam_sync_type_t temp_type[MM_CAMERA_MAX_NUM_SENSORS];
     cam_sync_mode_t temp_mode[MM_CAMERA_MAX_NUM_SENSORS];
@@ -1604,12 +1593,30 @@ void sort_camera_info(int num_cam)
     memset(temp_mode, 0, sizeof(temp_mode));
     memset(temp_is_yuv, 0, sizeof(temp_is_yuv));
 
-    /* TODO: Need to revisit this logic if front AUX is available. */
+    // Signifies whether system has to enable dual camera mode
+    memset(prop, 0, sizeof(prop));
+    property_get("persist.camera.dual.camera", prop, "0");
+    is_dual_cam = atoi(prop);
+
+    // Signifies whether AUX camera has to be exposed as physical camera
+    memset(prop, 0, sizeof(prop));
+    property_get("persist.camera.aux.camera", prop, "0");
+    is_aux_cam_exposed = atoi(prop);
+    LOGI("dualCamera:%d auxCamera %d",
+            is_dual_cam, is_aux_cam_exposed);
+
+    /*
+    1. If dual camera is enabled, dont hide any camera here. Further logic to handle AUX
+       cameras is handled in setupLogicalCameras().
+    2. If dual camera is not enabled, hide Front camera if AUX camera property is set.
+        In such case, application will see only back MAIN and back AUX cameras.
+    3. TODO: Need to revisit this logic if front AUX is available.
+    */
 
     /* firstly save the main back cameras info*/
     for (i = 0; i < num_cam; i++) {
         if ((g_cam_ctrl.info[i].facing == CAMERA_FACING_BACK) &&
-            (g_cam_ctrl.cam_type[i] != CAM_TYPE_AUX)) {
+            (g_cam_ctrl.cam_type[i] == CAM_TYPE_MAIN)) {
             temp_info[idx] = g_cam_ctrl.info[i];
             temp_type[idx] = g_cam_ctrl.cam_type[i];
             temp_mode[idx] = g_cam_ctrl.cam_mode[i];
@@ -1621,30 +1628,34 @@ void sort_camera_info(int num_cam)
     }
 
     /* save the aux back cameras info*/
-    for (i = 0; i < num_cam; i++) {
-        if ((g_cam_ctrl.info[i].facing == CAMERA_FACING_BACK) &&
+    if (is_dual_cam || is_aux_cam_exposed) {
+        for (i = 0; i < num_cam; i++) {
+            if ((g_cam_ctrl.info[i].facing == CAMERA_FACING_BACK) &&
                 (g_cam_ctrl.cam_type[i] == CAM_TYPE_AUX)) {
-            temp_info[idx] = g_cam_ctrl.info[i];
-            temp_type[idx] = g_cam_ctrl.cam_type[i];
-            temp_mode[idx] = g_cam_ctrl.cam_mode[i];
-            temp_is_yuv[idx] = g_cam_ctrl.is_yuv[i];
-            LOGD("Found Back Aux Camera: i: %d idx: %d", i, idx);
-            memcpy(temp_dev_name[idx++],g_cam_ctrl.video_dev_name[i],
+                temp_info[idx] = g_cam_ctrl.info[i];
+                temp_type[idx] = g_cam_ctrl.cam_type[i];
+                temp_mode[idx] = g_cam_ctrl.cam_mode[i];
+                temp_is_yuv[idx] = g_cam_ctrl.is_yuv[i];
+                LOGD("Found Back Aux Camera: i: %d idx: %d", i, idx);
+                memcpy(temp_dev_name[idx++],g_cam_ctrl.video_dev_name[i],
                     MM_CAMERA_DEV_NAME_LEN);
+            }
         }
     }
 
-    /* then save the front cameras info*/
-    for (i = 0; i < num_cam; i++) {
-        if ((g_cam_ctrl.info[i].facing == CAMERA_FACING_FRONT) &&
-                (g_cam_ctrl.cam_type[i] != CAM_TYPE_AUX)) {
-            temp_info[idx] = g_cam_ctrl.info[i];
-            temp_type[idx] = g_cam_ctrl.cam_type[i];
-            temp_mode[idx] = g_cam_ctrl.cam_mode[i];
-            temp_is_yuv[idx] = g_cam_ctrl.is_yuv[i];
-            LOGD("Found Front Main Camera: i: %d idx: %d", i, idx);
-            memcpy(temp_dev_name[idx++],g_cam_ctrl.video_dev_name[i],
+    if (is_dual_cam || !is_aux_cam_exposed) {
+        /* then save the front cameras info*/
+        for (i = 0; i < num_cam; i++) {
+            if ((g_cam_ctrl.info[i].facing == CAMERA_FACING_FRONT) &&
+                (g_cam_ctrl.cam_type[i] == CAM_TYPE_MAIN)) {
+                temp_info[idx] = g_cam_ctrl.info[i];
+                temp_type[idx] = g_cam_ctrl.cam_type[i];
+                temp_mode[idx] = g_cam_ctrl.cam_mode[i];
+                temp_is_yuv[idx] = g_cam_ctrl.is_yuv[i];
+                LOGD("Found Front Main Camera: i: %d idx: %d", i, idx);
+                memcpy(temp_dev_name[idx++],g_cam_ctrl.video_dev_name[i],
                     MM_CAMERA_DEV_NAME_LEN);
+            }
         }
     }
 
@@ -1692,7 +1703,6 @@ void sort_camera_info(int num_cam)
 uint8_t get_num_of_cameras()
 {
     int rc = 0;
-    int i = 0;
     int dev_fd = -1;
     struct media_device_info mdev_info;
     int num_media_devices = 0;
@@ -1771,15 +1781,7 @@ uint8_t get_num_of_cameras()
     cfg.cfgtype = CFG_SINIT_PROBE_WAIT_DONE;
     cfg.cfg.setting = NULL;
     if (ioctl(sd_fd, VIDIOC_MSM_SENSOR_INIT_CFG, &cfg) < 0) {
-        LOGI("failed...Camera Daemon may not up so try again");
-        for(i = 0; i < (MM_CAMERA_EVT_ENTRY_MAX + EXTRA_ENTRY); i++) {
-            if (ioctl(sd_fd, VIDIOC_MSM_SENSOR_INIT_CFG, &cfg) < 0) {
-                LOGI("failed...Camera Daemon may not up so try again");
-                continue;
-            }
-            else
-                break;
-        }
+        LOGE("failed");
     }
     close(sd_fd);
     dev_fd = -1;
@@ -1826,7 +1828,7 @@ uint8_t get_num_of_cameras()
             if(entity.type == MEDIA_ENT_T_DEVNODE_V4L && entity.group_id == QCAMERA_VNODE_GROUP_ID) {
                 strlcpy(g_cam_ctrl.video_dev_name[num_cameras],
                      entity.name, sizeof(entity.name));
-                LOGE("dev_info[id=%d,name='%s']\n",
+                LOGI("dev_info[id=%d,name='%s']\n",
                     (int)num_cameras, g_cam_ctrl.video_dev_name[num_cameras]);
                 num_cameras++;
                 break;
@@ -1834,10 +1836,6 @@ uint8_t get_num_of_cameras()
         }
         close(dev_fd);
         dev_fd = -1;
-        if (num_cameras >= MM_CAMERA_MAX_NUM_SENSORS) {
-            LOGW("Maximum number of camera reached %d", num_cameras);
-            break;
-        }
     }
     g_cam_ctrl.num_cam = num_cameras;
 
@@ -1845,7 +1843,7 @@ uint8_t get_num_of_cameras()
     sort_camera_info(g_cam_ctrl.num_cam);
     /* unlock the mutex */
     pthread_mutex_unlock(&g_intf_lock);
-    LOGE("num_cameras=%d\n", (int)g_cam_ctrl.num_cam);
+    LOGI("num_cameras=%d\n", (int)g_cam_ctrl.num_cam);
     return(uint8_t)g_cam_ctrl.num_cam;
 }
 

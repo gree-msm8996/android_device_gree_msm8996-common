@@ -1,4 +1,4 @@
-/* Copyright (c) 2012-2016, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2012-2016, The Linux Foundataion. All rights reserved.
 *
 * Redistribution and use in source and binary forms, with or without
 * modification, are permitted provided that the following conditions are
@@ -29,30 +29,27 @@
 
 #define LOG_TAG "QCamera2HWI"
 
-// To remove
+#include <utils/Log.h>
 #include <cutils/properties.h>
-
-// System definitions
-#include <utils/Errors.h>
-#include <dlfcn.h>
+#include <hardware/camera.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "gralloc_priv.h"
-#include "cutils/native_handle.h"
+#include <utils/Errors.h>
+#include <gralloc_priv.h>
+#include "util/QCameraFlash.h"
+#include <gui/Surface.h>
+#include <binder/Parcel.h>
+#include <binder/IServiceManager.h>
+#include <utils/RefBase.h>
+#include <QServiceUtils.h>
+#include <dlfcn.h>
 
-// Camera definitions
-#include "android/QCamera2External.h"
 #include "QCamera2HWI.h"
 #include "QCameraBufferMaps.h"
-#include "QCameraFlash.h"
-#include "QCameraTrace.h"
-
-extern "C" {
-#include "mm_camera_dbg.h"
-}
+#include "QCameraMem.h"
 
 #define MAP_TO_DRIVER_COORDINATE(val, base, scale, offset) \
-    ((int32_t)val * (int32_t)scale / (int32_t)base + (int32_t)offset)
+  ((int32_t)val * (int32_t)scale / (int32_t)base + (int32_t)offset)
 #define CAMERA_MIN_STREAMING_BUFFERS     3
 #define EXTRA_ZSL_PREVIEW_STREAM_BUF     2
 #define CAMERA_MIN_JPEG_ENCODING_BUFFERS 2
@@ -72,9 +69,6 @@ extern "C" {
 #define CAMERA_DEFERRED_MAP_BUF_TIMEOUT 2000000000 // 2 seconds
 #define CAMERA_MIN_METADATA_BUFFERS 10 // Need at least 10 for ZSL snapshot
 #define CAMERA_INITIAL_MAPPABLE_PREVIEW_BUFFERS 5
-#define CAMERA_MAX_PARAM_APPLY_DELAY 3
-
-#define ENABLE_MODEL_INFO_EXIF
 
 namespace qcamera {
 
@@ -85,35 +79,35 @@ extern uint8_t gNumCameraSessions;
 uint32_t QCamera2HardwareInterface::sNextJobId = 1;
 
 camera_device_ops_t QCamera2HardwareInterface::mCameraOps = {
-    .set_preview_window =        QCamera2HardwareInterface::set_preview_window,
-    .set_callbacks =             QCamera2HardwareInterface::set_CallBacks,
-    .enable_msg_type =           QCamera2HardwareInterface::enable_msg_type,
-    .disable_msg_type =          QCamera2HardwareInterface::disable_msg_type,
-    .msg_type_enabled =          QCamera2HardwareInterface::msg_type_enabled,
+    set_preview_window:         QCamera2HardwareInterface::set_preview_window,
+    set_callbacks:              QCamera2HardwareInterface::set_CallBacks,
+    enable_msg_type:            QCamera2HardwareInterface::enable_msg_type,
+    disable_msg_type:           QCamera2HardwareInterface::disable_msg_type,
+    msg_type_enabled:           QCamera2HardwareInterface::msg_type_enabled,
 
-    .start_preview =             QCamera2HardwareInterface::start_preview,
-    .stop_preview =              QCamera2HardwareInterface::stop_preview,
-    .preview_enabled =           QCamera2HardwareInterface::preview_enabled,
-    .store_meta_data_in_buffers= QCamera2HardwareInterface::store_meta_data_in_buffers,
+    start_preview:              QCamera2HardwareInterface::start_preview,
+    stop_preview:               QCamera2HardwareInterface::stop_preview,
+    preview_enabled:            QCamera2HardwareInterface::preview_enabled,
+    store_meta_data_in_buffers: QCamera2HardwareInterface::store_meta_data_in_buffers,
 
-    .start_recording =           QCamera2HardwareInterface::start_recording,
-    .stop_recording =            QCamera2HardwareInterface::stop_recording,
-    .recording_enabled =         QCamera2HardwareInterface::recording_enabled,
-    .release_recording_frame =   QCamera2HardwareInterface::release_recording_frame,
+    start_recording:            QCamera2HardwareInterface::start_recording,
+    stop_recording:             QCamera2HardwareInterface::stop_recording,
+    recording_enabled:          QCamera2HardwareInterface::recording_enabled,
+    release_recording_frame:    QCamera2HardwareInterface::release_recording_frame,
 
-    .auto_focus =                QCamera2HardwareInterface::auto_focus,
-    .cancel_auto_focus =         QCamera2HardwareInterface::cancel_auto_focus,
+    auto_focus:                 QCamera2HardwareInterface::auto_focus,
+    cancel_auto_focus:          QCamera2HardwareInterface::cancel_auto_focus,
 
-    .take_picture =              QCamera2HardwareInterface::take_picture,
-    .cancel_picture =            QCamera2HardwareInterface::cancel_picture,
+    take_picture:               QCamera2HardwareInterface::take_picture,
+    cancel_picture:             QCamera2HardwareInterface::cancel_picture,
 
-    .set_parameters =            QCamera2HardwareInterface::set_parameters,
-    .get_parameters =            QCamera2HardwareInterface::get_parameters,
-    .put_parameters =            QCamera2HardwareInterface::put_parameters,
-    .send_command =              QCamera2HardwareInterface::send_command,
+    set_parameters:             QCamera2HardwareInterface::set_parameters,
+    get_parameters:             QCamera2HardwareInterface::get_parameters,
+    put_parameters:             QCamera2HardwareInterface::put_parameters,
+    send_command:               QCamera2HardwareInterface::send_command,
 
-    .release =                   QCamera2HardwareInterface::release,
-    .dump =                      QCamera2HardwareInterface::dump,
+    release:                    QCamera2HardwareInterface::release,
+    dump:                       QCamera2HardwareInterface::dump,
 };
 
 /*===========================================================================
@@ -414,7 +408,7 @@ void QCamera2HardwareInterface::stop_preview(struct camera_device *device)
              hw->getCameraId());
 
     // Disable power Hint for preview
-    hw->m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, false);
+    hw->m_perfLock.powerHint(POWER_HINT_CAM_PREVIEW, false);
 
     hw->m_perfLock.lock_acq();
     hw->lockAPI();
@@ -456,11 +450,6 @@ int QCamera2HardwareInterface::preview_enabled(struct camera_device *device)
     if (ret == NO_ERROR) {
         hw->waitAPIResult(QCAMERA_SM_EVT_PREVIEW_ENABLED, &apiResult);
         ret = apiResult.enabled;
-    }
-
-    //if preview enabled, can enable preview callback send
-    if(apiResult.enabled) {
-        hw->m_stateMachine.setPreviewCallbackNeeded(true);
     }
     hw->unlockAPI();
     LOGD("X camera id %d", hw->getCameraId());
@@ -507,129 +496,6 @@ int QCamera2HardwareInterface::store_meta_data_in_buffers(
 }
 
 /*===========================================================================
- * FUNCTION   : restart_start_preview
- *
- * DESCRIPTION: start preview as part of the restart preview
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::restart_start_preview(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGI("E camera id %d", hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-
-    if (hw->getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
-        ret = hw->processAPI(QCAMERA_SM_EVT_RESTART_START_PREVIEW, NULL);
-        if (ret == NO_ERROR) {
-            hw->waitAPIResult(QCAMERA_SM_EVT_RESTART_START_PREVIEW, &apiResult);
-            ret = apiResult.status;
-        }
-    } else {
-        LOGE("This function is not supposed to be called in single-camera mode");
-        ret = INVALID_OPERATION;
-    }
-    // Preview restart done, update the mPreviewRestartNeeded flag to false.
-    hw->mPreviewRestartNeeded = false;
-    hw->unlockAPI();
-    LOGI("X camera id %d", hw->getCameraId());
-
-    return ret;
-}
-
-/*===========================================================================
- * FUNCTION   : restart_stop_preview
- *
- * DESCRIPTION: stop preview as part of the restart preview
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::restart_stop_preview(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGI("E camera id %d", hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-
-    if (hw->getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
-        ret = hw->processAPI(QCAMERA_SM_EVT_RESTART_STOP_PREVIEW, NULL);
-        if (ret == NO_ERROR) {
-            hw->waitAPIResult(QCAMERA_SM_EVT_RESTART_STOP_PREVIEW, &apiResult);
-            ret = apiResult.status;
-        }
-    } else {
-        LOGE("This function is not supposed to be called in single-camera mode");
-        ret = INVALID_OPERATION;
-    }
-
-    hw->unlockAPI();
-    LOGI("X camera id %d", hw->getCameraId());
-
-    return ret;
-}
-
-/*===========================================================================
- * FUNCTION   : pre_start_recording
- *
- * DESCRIPTION: prepare for the start recording
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::pre_start_recording(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGH("[KPI Perf]: E PROFILE_PRE_START_RECORDING camera id %d",
-          hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-    ret = hw->processAPI(QCAMERA_SM_EVT_PRE_START_RECORDING, NULL);
-    if (ret == NO_ERROR) {
-        hw->waitAPIResult(QCAMERA_SM_EVT_PRE_START_RECORDING, &apiResult);
-        ret = apiResult.status;
-    }
-    hw->unlockAPI();
-    LOGH("[KPI Perf]: X");
-    return ret;
-}
-
-/*===========================================================================
  * FUNCTION   : start_recording
  *
  * DESCRIPTION: start recording
@@ -653,16 +519,6 @@ int QCamera2HardwareInterface::start_recording(struct camera_device *device)
     }
     LOGI("[KPI Perf]: E PROFILE_START_RECORDING camera id %d",
           hw->getCameraId());
-    // Give HWI control to call pre_start_recording in single camera mode.
-    // In dual-cam mode, this control belongs to muxer.
-    if (hw->getRelatedCamSyncInfo()->sync_control != CAM_SYNC_RELATED_SENSORS_ON) {
-        ret = pre_start_recording(device);
-        if (ret != NO_ERROR) {
-            LOGE("pre_start_recording failed with ret = %d", ret);
-            return ret;
-        }
-    }
-
     hw->lockAPI();
     qcamera_api_result_t apiResult;
     ret = hw->processAPI(QCAMERA_SM_EVT_START_RECORDING, NULL);
@@ -673,6 +529,11 @@ int QCamera2HardwareInterface::start_recording(struct camera_device *device)
     hw->unlockAPI();
     hw->m_bRecordStarted = true;
     LOGI("[KPI Perf]: X ret = %d", ret);
+
+    if (ret == NO_ERROR) {
+        // Set power Hint for video encoding
+        hw->m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, true);
+    }
 
     return ret;
 }
@@ -698,6 +559,9 @@ void QCamera2HardwareInterface::stop_recording(struct camera_device *device)
     }
     LOGI("[KPI Perf]: E PROFILE_STOP_RECORDING camera id %d",
              hw->getCameraId());
+
+    // Disable power hint for video encoding
+    hw->m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, false);
 
     hw->lockAPI();
     qcamera_api_result_t apiResult;
@@ -759,7 +623,6 @@ void QCamera2HardwareInterface::release_recording_frame(
             struct camera_device *device, const void *opaque)
 {
     ATRACE_CALL();
-    int32_t ret = NO_ERROR;
     QCamera2HardwareInterface *hw =
         reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
     if (!hw) {
@@ -771,23 +634,9 @@ void QCamera2HardwareInterface::release_recording_frame(
         return;
     }
     LOGD("E camera id %d", hw->getCameraId());
-
-    /*
-    //Close and delete duplicated native handle and FD's.
-    if (hw->mVideoMem != NULL) {
-        ret = hw->mVideoMem->closeNativeHandle(opaque,
-                hw->mStoreMetaDataInFrame > 0);
-        if (ret != NO_ERROR) {
-            LOGE("Invalid video metadata");
-            return;
-        }
-    } else {
-        LOGW("Possible FD leak. Release recording called after stop");
-    }*/
-
     hw->lockAPI();
     qcamera_api_result_t apiResult;
-    ret = hw->processAPI(QCAMERA_SM_EVT_RELEASE_RECORIDNG_FRAME, (void *)opaque);
+    int32_t ret = hw->processAPI(QCAMERA_SM_EVT_RELEASE_RECORIDNG_FRAME, (void *)opaque);
     if (ret == NO_ERROR) {
         hw->waitAPIResult(QCAMERA_SM_EVT_RELEASE_RECORIDNG_FRAME, &apiResult);
     }
@@ -869,42 +718,6 @@ int QCamera2HardwareInterface::cancel_auto_focus(struct camera_device *device)
 }
 
 /*===========================================================================
- * FUNCTION   : pre_take_picture
- *
- * DESCRIPTION: pre take picture, restart preview if necessary.
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::pre_take_picture(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGH("[KPI Perf]: E PROFILE_PRE_TAKE_PICTURE camera id %d",
-          hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-    ret = hw->processAPI(QCAMERA_SM_EVT_PRE_TAKE_PICTURE, NULL);
-    if (ret == NO_ERROR) {
-        hw->waitAPIResult(QCAMERA_SM_EVT_PRE_TAKE_PICTURE, &apiResult);
-        ret = apiResult.status;
-    }
-    hw->unlockAPI();
-    LOGH("[KPI Perf]: X");
-    return ret;
-}
-
-/*===========================================================================
  * FUNCTION   : take_picture
  *
  * DESCRIPTION: take picture
@@ -948,23 +761,13 @@ int QCamera2HardwareInterface::take_picture(struct camera_device *device)
         !hw->isLiveSnapshot() && hw->isZSLMode() &&
         !hw->isHDRMode() && !hw->isLongshotEnabled()) {
         // Set Retro Picture Mode
+        hw->lockAPI();
         hw->setRetroPicture(1);
         hw->m_bLedAfAecLock = 0;
         LOGL("Retro Enabled");
 
-        // Give HWI control to call pre_take_picture in single camera mode.
-        // In dual-cam mode, this control belongs to muxer.
-        if (hw->getRelatedCamSyncInfo()->sync_control != CAM_SYNC_RELATED_SENSORS_ON) {
-            ret = pre_take_picture(device);
-            if (ret != NO_ERROR) {
-                LOGE("pre_take_picture failed with ret = %d",ret);
-                return ret;
-            }
-        }
-
         /* Call take Picture for total number of snapshots required.
              This includes the number of retro frames and normal frames */
-        hw->lockAPI();
         ret = hw->processAPI(QCAMERA_SM_EVT_TAKE_PICTURE, NULL);
         if (ret == NO_ERROR) {
           // Wait for retro frames, before calling prepare snapshot
@@ -985,16 +788,6 @@ int QCamera2HardwareInterface::take_picture(struct camera_device *device)
         if (!hw->mPrepSnapRun) {
             // Ignore the status from prepare_snapshot
             hw->prepare_snapshot(device);
-        }
-
-        // Give HWI control to call pre_take_picture in single camera mode.
-        // In dual-cam mode, this control belongs to muxer.
-        if (hw->getRelatedCamSyncInfo()->sync_control != CAM_SYNC_RELATED_SENSORS_ON) {
-            ret = pre_take_picture(device);
-            if (ret != NO_ERROR) {
-                LOGE("pre_take_picture failed with ret = %d",ret);
-                return ret;
-            }
         }
 
         // Regardless what the result value for prepare_snapshot,
@@ -1088,168 +881,9 @@ int QCamera2HardwareInterface::set_parameters(struct camera_device *device,
         ret = apiResult.status;
     }
 
-    // Give HWI control to restart (if necessary) after set params
-    // in single camera mode. In dual-cam mode, this control belongs to muxer.
-    if (hw->getRelatedCamSyncInfo()->sync_control != CAM_SYNC_RELATED_SENSORS_ON) {
-        if ((ret == NO_ERROR) && hw->getNeedRestart()) {
-            LOGD("stopping after param change");
-            ret = hw->processAPI(QCAMERA_SM_EVT_SET_PARAMS_STOP, NULL);
-            if (ret == NO_ERROR) {
-                hw->waitAPIResult(QCAMERA_SM_EVT_SET_PARAMS_STOP, &apiResult);
-                ret = apiResult.status;
-            }
-        }
-
-        if (ret == NO_ERROR) {
-            LOGD("committing param change");
-            ret = hw->processAPI(QCAMERA_SM_EVT_SET_PARAMS_COMMIT, NULL);
-            if (ret == NO_ERROR) {
-                hw->waitAPIResult(QCAMERA_SM_EVT_SET_PARAMS_COMMIT, &apiResult);
-                ret = apiResult.status;
-            }
-        }
-
-        if ((ret == NO_ERROR) && hw->getNeedRestart()) {
-            LOGD("restarting after param change");
-            ret = hw->processAPI(QCAMERA_SM_EVT_SET_PARAMS_RESTART, NULL);
-            if (ret == NO_ERROR) {
-                hw->waitAPIResult(QCAMERA_SM_EVT_SET_PARAMS_RESTART, &apiResult);
-                ret = apiResult.status;
-            }
-        }
-    }
-
     hw->unlockAPI();
-    LOGD("X camera id %d ret %d", hw->getCameraId(), ret);
+    LOGD("X camera id %d ret =%d", hw->getCameraId(), ret);
 
-    return ret;
-}
-
-/*===========================================================================
- * FUNCTION   : stop_after_set_params
- *
- * DESCRIPTION: stop after a set param call, if necessary
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::stop_after_set_params(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGD("E camera id %d", hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-
-    if (hw->getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
-        ret = hw->processAPI(QCAMERA_SM_EVT_SET_PARAMS_STOP, NULL);
-        if (ret == NO_ERROR) {
-            hw->waitAPIResult(QCAMERA_SM_EVT_SET_PARAMS_STOP, &apiResult);
-            ret = apiResult.status;
-        }
-    } else {
-        LOGE("is not supposed to be called in single-camera mode");
-        ret = INVALID_OPERATION;
-    }
-
-    hw->unlockAPI();
-    LOGD("X camera id %d", hw->getCameraId());
-
-    return ret;
-}
-
-/*===========================================================================
- * FUNCTION   : commit_params
- *
- * DESCRIPTION: commit after a set param call
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::commit_params(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGD("E camera id %d", hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-
-    if (hw->getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
-        ret = hw->processAPI(QCAMERA_SM_EVT_SET_PARAMS_COMMIT, NULL);
-        if (ret == NO_ERROR) {
-            hw->waitAPIResult(QCAMERA_SM_EVT_SET_PARAMS_COMMIT, &apiResult);
-            ret = apiResult.status;
-        }
-    } else {
-        LOGE("is not supposed to be called in single-camera mode");
-        ret = INVALID_OPERATION;
-    }
-
-    hw->unlockAPI();
-    LOGD("X camera id %d", hw->getCameraId());
-
-    return ret;
-}
-
-/*===========================================================================
- * FUNCTION   : restart_after_set_params
- *
- * DESCRIPTION: restart after a set param call, if necessary
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::restart_after_set_params(struct camera_device *device)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-        reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-    LOGD("E camera id %d", hw->getCameraId());
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-
-    if (hw->getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
-        ret = hw->processAPI(QCAMERA_SM_EVT_SET_PARAMS_RESTART, NULL);
-        if (ret == NO_ERROR) {
-            hw->waitAPIResult(QCAMERA_SM_EVT_SET_PARAMS_RESTART, &apiResult);
-            ret = apiResult.status;
-        }
-    } else {
-        LOGE("is not supposed to be called in single-camera mode");
-        ret = INVALID_OPERATION;
-    }
-
-    hw->unlockAPI();
-    LOGD("X camera id %d", hw->getCameraId());
     return ret;
 }
 
@@ -1359,53 +993,6 @@ int QCamera2HardwareInterface::send_command(struct camera_device *device,
     ret = hw->processAPI(QCAMERA_SM_EVT_SEND_COMMAND, (void *)&payload);
     if (ret == NO_ERROR) {
         hw->waitAPIResult(QCAMERA_SM_EVT_SEND_COMMAND, &apiResult);
-        ret = apiResult.status;
-    }
-    hw->unlockAPI();
-    LOGD("E camera id %d", hw->getCameraId());
-
-    return ret;
-}
-
-/*===========================================================================
- * FUNCTION   : send_command_restart
- *
- * DESCRIPTION: restart if necessary after a send_command
- *
- * PARAMETERS :
- *   @device  : ptr to camera device struct
- *   @cmd     : cmd to be executed
- *   @arg1    : ptr to optional argument1
- *   @arg2    : ptr to optional argument2
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::send_command_restart(struct camera_device *device,
-        int32_t cmd,
-        int32_t arg1,
-        int32_t arg2)
-{
-    ATRACE_CALL();
-    int ret = NO_ERROR;
-    QCamera2HardwareInterface *hw =
-            reinterpret_cast<QCamera2HardwareInterface *>(device->priv);
-    if (!hw) {
-        LOGE("NULL camera device");
-        return BAD_VALUE;
-    }
-
-    qcamera_sm_evt_command_payload_t payload;
-    memset(&payload, 0, sizeof(qcamera_sm_evt_command_payload_t));
-    payload.cmd = cmd;
-    payload.arg1 = arg1;
-    payload.arg2 = arg2;
-    hw->lockAPI();
-    qcamera_api_result_t apiResult;
-    ret = hw->processAPI(QCAMERA_SM_EVT_SEND_COMMAND_RESTART, (void *)&payload);
-    if (ret == NO_ERROR) {
-        hw->waitAPIResult(QCAMERA_SM_EVT_SEND_COMMAND_RESTART, &apiResult);
         ret = apiResult.status;
     }
     hw->unlockAPI();
@@ -1581,11 +1168,6 @@ int QCamera2HardwareInterface::prepare_snapshot(struct camera_device *device)
         LOGE("NULL camera device");
         return BAD_VALUE;
     }
-    if (hw->isLongshotEnabled() && hw->mPrepSnapRun == true) {
-        // For longshot mode, we prepare snapshot only once
-        LOGH("prepare snapshot only once ");
-        return NO_ERROR;
-    }
     LOGH("[KPI Perf]: E PROFILE_PREPARE_SNAPSHOT camera id %d",
              hw->getCameraId());
     hw->lockAPI();
@@ -1652,7 +1234,6 @@ QCamera2HardwareInterface::QCamera2HardwareInterface(uint32_t cameraId)
       mIs3ALocked(false),
       mPrepSnapRun(false),
       mZoomLevel(0),
-      mPreviewRestartNeeded(false),
       mVFrameCount(0),
       mVLastFrameCount(0),
       mVLastFpsTime(0),
@@ -1661,7 +1242,6 @@ QCamera2HardwareInterface::QCamera2HardwareInterface(uint32_t cameraId)
       mPLastFrameCount(0),
       mPLastFpsTime(0),
       mPFps(0),
-      mInstantAecFrameCount(0),
       m_bIntJpegEvtPending(false),
       m_bIntRawEvtPending(false),
       mReprocJob(0),
@@ -1678,9 +1258,7 @@ QCamera2HardwareInterface::QCamera2HardwareInterface(uint32_t cameraId)
       mJpegClientHandle(0),
       mJpegHandleOwner(false),
       mMetadataMem(NULL),
-      /*mVideoMem(NULL),*/
-      mCACDoneReceived(false),
-      m_bNeedRestart(false)
+      mCACDoneReceived(false)
 {
 #ifdef TARGET_TS_MAKEUP
     memset(&mFaceRect, -1, sizeof(mFaceRect));
@@ -1713,7 +1291,7 @@ QCamera2HardwareInterface::QCamera2HardwareInterface(uint32_t cameraId)
     memset(m_BackendFileName, 0, QCAMERA_MAX_FILEPATH_LENGTH);
 
     memset(mDefOngoingJobs, 0, sizeof(mDefOngoingJobs));
-    memset(&mJpegMetadata, 0, sizeof(mJpegMetadata));
+    memset(&mRelCamCalibData, 0, sizeof(cam_related_system_calibration_data_t));
     memset(&mJpegHandle, 0, sizeof(mJpegHandle));
     memset(&mJpegMpoHandle, 0, sizeof(mJpegMpoHandle));
 
@@ -1723,9 +1301,6 @@ QCamera2HardwareInterface::QCamera2HardwareInterface(uint32_t cameraId)
 
     pthread_mutex_init(&mGrallocLock, NULL);
     mEnqueuedBuffers = 0;
-    mFrameSkipStart = 0;
-    mFrameSkipEnd = 0;
-    mLastPreviewFrameID = 0;
 
     //Load and read GPU library.
     lib_surface_utils = NULL;
@@ -1861,6 +1436,7 @@ int QCamera2HardwareInterface::openCamera(struct hw_device_t **hw_device)
  *==========================================================================*/
 int QCamera2HardwareInterface::openCamera()
 {
+    size_t i;
     int32_t rc = NO_ERROR;
     char value[PROPERTY_VALUE_MAX];
 
@@ -2042,37 +1618,6 @@ int QCamera2HardwareInterface::getCameraSessionId(uint32_t* session_id)
 }
 
 /*===========================================================================
- * FUNCTION   : isFrameSyncEnabled
- *
- * DESCRIPTION: returns whether frame sync is enabled
- *
- * PARAMETERS : none
- *
- * RETURN     : bool indicating whether frame sync is enabled
- *==========================================================================*/
-bool QCamera2HardwareInterface::isFrameSyncEnabled(void)
-{
-    return mParameters.isFrameSyncEnabled();
-}
-
-/*===========================================================================
- * FUNCTION   : setFrameSyncEnabled
- *
- * DESCRIPTION: sets whether frame sync is enabled
- *
- * PARAMETERS :
- *   @enable  : flag whether to enable or disable frame sync
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCamera2HardwareInterface::setFrameSyncEnabled(bool enable)
-{
-    return mParameters.setFrameSyncEnabled(enable);
-}
-
-/*===========================================================================
  * FUNCTION   : getRelatedCamSyncInfo
  *
  * DESCRIPTION:returns the related cam sync info for this HWI instance
@@ -2150,45 +1695,13 @@ int32_t QCamera2HardwareInterface::setMpoComposition(bool enable)
     if ((getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) &&
             !mParameters.isAdvCamFeaturesEnabled() &&
             !mParameters.getRecordingHintValue() &&
-            !mFlashNeeded &&
-            !isLongshotEnabled()) {
+            !mFlashNeeded) {
         m_bMpoEnabled = enable;
         LOGH("MpoComposition:%d ", m_bMpoEnabled);
         return NO_ERROR;
     } else {
         return BAD_TYPE;
     }
-}
-
-/*===========================================================================
- * FUNCTION   : getRecordingHintValue
- *
- * DESCRIPTION:function to retrieve recording hint value
- *
- * PARAMETERS :none
- *
- * RETURN     : bool indicates whether recording hint is enabled or not
- *==========================================================================*/
-bool QCamera2HardwareInterface::getRecordingHintValue(void)
-{
-    return mParameters.getRecordingHintValue();
-}
-
-/*===========================================================================
- * FUNCTION   : setRecordingHintValue
- *
- * DESCRIPTION:set recording hint value
- *
- * PARAMETERS :
- *   @enable  : video hint value
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCamera2HardwareInterface::setRecordingHintValue(int32_t value)
-{
-    return mParameters.updateRecordingHintValue(value);
 }
 
 /*===========================================================================
@@ -2352,14 +1865,8 @@ int QCamera2HardwareInterface::initCapabilities(uint32_t cameraId,
     }
     memcpy(gCamCapability[cameraId], DATA_PTR(capabilityHeap,0),
                                         sizeof(cam_capability_t));
-
-    int index;
-    for (index = 0; index < CAM_ANALYSIS_INFO_MAX; index++) {
-        cam_analysis_info_t *p_analysis_info =
-                &gCamCapability[cameraId]->analysis_info[index];
-        p_analysis_info->analysis_padding_info.offset_info.offset_x = 0;
-        p_analysis_info->analysis_padding_info.offset_info.offset_y = 0;
-    }
+    gCamCapability[cameraId]->analysis_padding_info.offset_info.offset_x = 0;
+    gCamCapability[cameraId]->analysis_padding_info.offset_info.offset_y = 0;
 
     rc = NO_ERROR;
 
@@ -2498,9 +2005,6 @@ uint8_t QCamera2HardwareInterface::getBufNumRequired(cam_stream_type_t stream_ty
             // ISP allocates native preview buffers and so reducing same from HAL allocation
             if (bufferCnt > CAMERA_ISP_PING_PONG_BUFFERS )
                 bufferCnt -= CAMERA_ISP_PING_PONG_BUFFERS;
-
-            if (mParameters.getRecordingHintValue() == true)
-                bufferCnt += EXTRA_ZSL_PREVIEW_STREAM_BUF;
 
             // Add the display minUndequeCount count on top of camera requirement
             bufferCnt += minUndequeCount;
@@ -2718,16 +2222,14 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
         {
             if (isNoDisplayMode()) {
                 mem = new QCameraStreamMemory(mGetMemory,
-                        mCallbackCookie,
                         bCachedMem,
                         (bPoolMem) ? &m_memoryPool : NULL,
                         stream_type);
             } else {
                 cam_dimension_t dim;
                 int minFPS, maxFPS;
-                QCameraGrallocMemory *grallocMemory = NULL;
-
-                grallocMemory = new QCameraGrallocMemory(mGetMemory, mCallbackCookie);
+                QCameraGrallocMemory *grallocMemory =
+                    new QCameraGrallocMemory(mGetMemory);
 
                 mParameters.getStreamDimension(stream_type, dim);
                 /* we are interested only in maxfps here */
@@ -2763,12 +2265,12 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
     case CAM_STREAM_TYPE_POSTVIEW:
         {
             if (isNoDisplayMode() || isPreviewRestartEnabled()) {
-                mem = new QCameraStreamMemory(mGetMemory, mCallbackCookie, bCachedMem);
+                mem = new QCameraStreamMemory(mGetMemory, bCachedMem);
             } else {
                 cam_dimension_t dim;
                 int minFPS, maxFPS;
                 QCameraGrallocMemory *grallocMemory =
-                        new QCameraGrallocMemory(mGetMemory, mCallbackCookie);
+                        new QCameraGrallocMemory(mGetMemory);
 
                 mParameters.getStreamDimension(stream_type, dim);
                 /* we are interested only in maxfps here */
@@ -2787,7 +2289,6 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
     case CAM_STREAM_TYPE_RAW:
     case CAM_STREAM_TYPE_OFFLINE_PROC:
         mem = new QCameraStreamMemory(mGetMemory,
-                mCallbackCookie,
                 bCachedMem,
                 (bPoolMem) ? &m_memoryPool : NULL,
                 stream_type);
@@ -2818,8 +2319,7 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
     case CAM_STREAM_TYPE_VIDEO:
         {
             //Use uncached allocation by default
-            if (mParameters.isVideoBuffersCached() || mParameters.isSeeMoreEnabled() ||
-                    mParameters.isHighQualityNoiseReductionMode()) {
+            if (mParameters.isVideoBuffersCached() || mParameters.isSeeMoreEnabled()) {
                 bCachedMem = QCAMERA_ION_USE_CACHE;
             }
             else {
@@ -2829,7 +2329,7 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
             QCameraVideoMemory *videoMemory = NULL;
             if (mParameters.getVideoBatchSize()) {
                 videoMemory = new QCameraVideoMemory(
-                        mGetMemory, mCallbackCookie, FALSE, QCAMERA_MEM_TYPE_BATCH);
+                        mGetMemory, FALSE, QCAMERA_MEM_TYPE_BATCH);
                 if (videoMemory == NULL) {
                     LOGE("Out of memory for video batching obj");
                     return NULL;
@@ -2848,7 +2348,7 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
                 }
             } else {
                 videoMemory =
-                        new QCameraVideoMemory(mGetMemory, mCallbackCookie, bCachedMem);
+                        new QCameraVideoMemory(mGetMemory, bCachedMem);
                 if (videoMemory == NULL) {
                     LOGE("Out of memory for video obj");
                     return NULL;
@@ -2863,12 +2363,10 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamBuf(
             }
             videoMemory->setVideoInfo(usage, fmt);
             mem = videoMemory;
-            //mVideoMem = videoMemory;
         }
         break;
     case CAM_STREAM_TYPE_CALLBACK:
         mem = new QCameraStreamMemory(mGetMemory,
-                mCallbackCookie,
                 bCachedMem,
                 (bPoolMem) ? &m_memoryPool : NULL,
                 stream_type);
@@ -2947,7 +2445,7 @@ QCameraHeapMemory *QCamera2HardwareInterface::allocateMiscBuf(
     uint8_t bufNum = 0;
     size_t bufSize = 0;
     QCameraHeapMemory *miscBuf = NULL;
-    cam_feature_mask_t feature_mask =
+    uint32_t feature_mask =
             streamInfo->reprocess_config.pp_feature_config.feature_mask;
 
     switch (streamInfo->stream_type) {
@@ -3041,7 +2539,8 @@ QCameraHeapMemory *QCamera2HardwareInterface::allocateStreamInfoBuf(
     case CAM_STREAM_TYPE_RAW:
         property_get("persist.camera.raw_yuv", value, "0");
         raw_yuv = atoi(value) > 0 ? true : false;
-        if ((mParameters.isZSLMode()) || (isRdiMode()) || (raw_yuv)) {
+        if ((mParameters.isZSLMode() || isRdiMode() || raw_yuv) &&
+                !mParameters.getofflineRAW()) {
             streamInfo->streaming_mode = CAM_STREAMING_MODE_CONTINUOUS;
         } else {
             streamInfo->streaming_mode = CAM_STREAMING_MODE_BURST;
@@ -3080,21 +2579,10 @@ QCameraHeapMemory *QCamera2HardwareInterface::allocateStreamInfoBuf(
                     streamInfo->user_buf_info.frame_buf_cnt,
                     streamInfo->user_buf_info.frameInterval);
         }
-        if (mParameters.getRecordingHintValue()) {
-            if(mParameters.isDISEnabled()) {
-                streamInfo->is_type = mParameters.getISType();
-            } else {
-                streamInfo->is_type = IS_TYPE_NONE;
-            }
-        }
-        if (mParameters.isSecureMode()) {
-            streamInfo->is_secure = SECURE;
-        }
-        break;
     case CAM_STREAM_TYPE_PREVIEW:
         if (mParameters.getRecordingHintValue()) {
             if(mParameters.isDISEnabled()) {
-                streamInfo->is_type = mParameters.getPreviewISType();
+                streamInfo->is_type = mParameters.getISType();
             } else {
                 streamInfo->is_type = IS_TYPE_NONE;
             }
@@ -3171,6 +2659,7 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamUserBuf(
 {
     int rc = NO_ERROR;
     QCameraMemory *mem = NULL;
+    int bufferCnt = 0;
     int size = 0;
 
     if (streamInfo->streaming_mode != CAM_STREAMING_MODE_BATCH) {
@@ -3182,7 +2671,7 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamUserBuf(
     switch (streamInfo->stream_type) {
     case CAM_STREAM_TYPE_VIDEO: {
         QCameraVideoMemory *video_mem = new QCameraVideoMemory(
-                mGetMemory, mCallbackCookie, FALSE, QCAMERA_MEM_TYPE_BATCH);
+                mGetMemory, FALSE, QCAMERA_MEM_TYPE_BATCH);
         if (video_mem == NULL) {
             LOGE("Out of memory for video obj");
             return NULL;
@@ -3206,7 +2695,6 @@ QCameraMemory *QCamera2HardwareInterface::allocateStreamUserBuf(
         }
         video_mem->setVideoInfo(usage, fmt);
         mem = static_cast<QCameraMemory *>(video_mem);
-        //mVideoMem = video_mem;
     }
     break;
 
@@ -3361,16 +2849,7 @@ int QCamera2HardwareInterface::enableMsgType(int32_t msg_type)
               Preview callback  in UBWC case*/
         if (!(msgTypeEnabled(CAMERA_MSG_PREVIEW_FRAME)) &&
                 (msg_type & CAMERA_MSG_PREVIEW_FRAME)) {
-            // Start callback channel only when preview/zsl channel is active
-            QCameraChannel* previewCh = NULL;
-            if (isZSLMode() && (getRecordingHintValue() != true)) {
-                previewCh = m_channels[QCAMERA_CH_TYPE_ZSL];
-            } else {
-                previewCh = m_channels[QCAMERA_CH_TYPE_PREVIEW];
-            }
-            QCameraChannel* callbackCh = m_channels[QCAMERA_CH_TYPE_CALLBACK];
-            if ((callbackCh != NULL) &&
-                    (previewCh != NULL) && previewCh->isActive()) {
+            if (m_channels[QCAMERA_CH_TYPE_CALLBACK] != NULL) {
                 rc = startChannel(QCAMERA_CH_TYPE_CALLBACK);
                 if (rc != NO_ERROR) {
                     LOGE("START Callback Channel failed");
@@ -3403,9 +2882,7 @@ int QCamera2HardwareInterface::disableMsgType(int32_t msg_type)
         /*STOP CALLBACK STREAM*/
         if ((msgTypeEnabled(CAMERA_MSG_PREVIEW_FRAME)) &&
                 (msg_type & CAMERA_MSG_PREVIEW_FRAME)) {
-            // Stop callback channel only if it is active
-            if ((m_channels[QCAMERA_CH_TYPE_CALLBACK] != NULL) &&
-                   (m_channels[QCAMERA_CH_TYPE_CALLBACK]->isActive())) {
+            if (m_channels[QCAMERA_CH_TYPE_CALLBACK] != NULL) {
                 rc = stopChannel(QCAMERA_CH_TYPE_CALLBACK);
                 if (rc != NO_ERROR) {
                     LOGE("STOP Callback Channel failed");
@@ -3476,9 +2953,6 @@ int QCamera2HardwareInterface::startPreview()
     m_perfLock.lock_acq();
 
     updateThermalLevel((void *)&mThermalLevel);
-
-    setDisplayFrameSkip();
-
     // start preview stream
     if (mParameters.isZSLMode() && mParameters.getRecordingHintValue() != true) {
         rc = startChannel(QCAMERA_CH_TYPE_ZSL);
@@ -3505,7 +2979,6 @@ int QCamera2HardwareInterface::startPreview()
     }
 
     updatePostPreviewParameters();
-    m_stateMachine.setPreviewCallbackNeeded(true);
 
     // if job id is non-zero, that means the postproc init job is already
     // pending or complete
@@ -3523,7 +2996,7 @@ int QCamera2HardwareInterface::startPreview()
 
     if (rc == NO_ERROR) {
         // Set power Hint for preview
-        m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, true);
+        m_perfLock.powerHint(POWER_HINT_CAM_PREVIEW, true);
     }
 
     LOGI("X rc = %d", rc);
@@ -3556,7 +3029,7 @@ int QCamera2HardwareInterface::stopPreview()
     mActiveAF = false;
 
     // Disable power Hint for preview
-    m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, false);
+    m_perfLock.powerHint(POWER_HINT_CAM_PREVIEW, false);
 
     m_perfLock.lock_acq();
 
@@ -3564,7 +3037,6 @@ int QCamera2HardwareInterface::stopPreview()
     stopChannel(QCAMERA_CH_TYPE_CALLBACK);
     stopChannel(QCAMERA_CH_TYPE_ZSL);
     stopChannel(QCAMERA_CH_TYPE_PREVIEW);
-    stopChannel(QCAMERA_CH_TYPE_RAW);
 
     m_cbNotifier.flushPreviewNotifications();
     //add for ts makeup
@@ -3599,48 +3071,6 @@ int QCamera2HardwareInterface::storeMetaDataInBuffers(int enable)
 }
 
 /*===========================================================================
- * FUNCTION   : preStartRecording
- *
- * DESCRIPTION: Prepare start recording impl
- *
- * PARAMETERS : none
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::preStartRecording()
-{
-    int32_t rc = NO_ERROR;
-    LOGH("E");
-    if (mParameters.getRecordingHintValue() == false) {
-
-        // Give HWI control to restart preview only in single camera mode.
-        // In dual-cam mode, this control belongs to muxer.
-        if (getRelatedCamSyncInfo()->sync_control != CAM_SYNC_RELATED_SENSORS_ON) {
-            LOGH("start recording when hint is false, stop preview first");
-            stopPreview();
-
-            // Set recording hint to TRUE
-            mParameters.updateRecordingHintValue(TRUE);
-            rc = preparePreview();
-            if (rc == NO_ERROR) {
-                rc = startPreview();
-            }
-        }
-        else
-        {
-            // For dual cam mode, update the flag mPreviewRestartNeeded to true
-            // Restart control will be handled by muxer.
-            mPreviewRestartNeeded = true;
-        }
-    }
-
-    LOGH("X rc = %d", rc);
-    return rc;
-}
-
-/*===========================================================================
  * FUNCTION   : startRecording
  *
  * DESCRIPTION: start recording impl
@@ -3654,35 +3084,16 @@ int QCamera2HardwareInterface::preStartRecording()
 int QCamera2HardwareInterface::startRecording()
 {
     int32_t rc = NO_ERROR;
-
     LOGI("E");
-    //mVideoMem = NULL;
-    //link meta stream with video channel if low power mode.
-    if (isLowPowerMode()) {
-        // Find and try to link a metadata stream from preview channel
-        QCameraChannel *pMetaChannel = NULL;
-        QCameraStream *pMetaStream = NULL;
-        QCameraChannel *pVideoChannel = m_channels[QCAMERA_CH_TYPE_VIDEO];
+    if (mParameters.getRecordingHintValue() == false) {
+        LOGI("start recording when hint is false, stop preview first");
+        stopPreview();
 
-        if (m_channels[QCAMERA_CH_TYPE_PREVIEW] != NULL) {
-            pMetaChannel = m_channels[QCAMERA_CH_TYPE_PREVIEW];
-            uint32_t streamNum = pMetaChannel->getNumOfStreams();
-            QCameraStream *pStream = NULL;
-            for (uint32_t i = 0 ; i < streamNum ; i++ ) {
-                pStream = pMetaChannel->getStreamByIndex(i);
-                if ((NULL != pStream) &&
-                        (CAM_STREAM_TYPE_METADATA == pStream->getMyType())) {
-                    pMetaStream = pStream;
-                    break;
-                }
-            }
-        }
-
-        if ((NULL != pMetaChannel) && (NULL != pMetaStream)) {
-            rc = pVideoChannel->linkStream(pMetaChannel, pMetaStream);
-            if (NO_ERROR != rc) {
-                LOGW("Metadata stream link failed %d", rc);
-            }
+        // Set recording hint to TRUE
+        mParameters.updateRecordingHintValue(TRUE);
+        rc = preparePreview();
+        if (rc == NO_ERROR) {
+            rc = startPreview();
         }
     }
 
@@ -3690,7 +3101,7 @@ int QCamera2HardwareInterface::startRecording()
         rc = startChannel(QCAMERA_CH_TYPE_VIDEO);
     }
 
-    if (mParameters.isTNRSnapshotEnabled() && !isLowPowerMode()) {
+    if (mParameters.isTNRSnapshotEnabled()) {
         QCameraChannel *pChannel = m_channels[QCAMERA_CH_TYPE_SNAPSHOT];
         if (!mParameters.is4k2kVideoResolution()) {
             // Find and try to link a metadata stream from preview channel
@@ -3723,11 +3134,6 @@ int QCamera2HardwareInterface::startRecording()
         rc = pChannel->start();
     }
 
-    if (rc == NO_ERROR) {
-        // Set power Hint for video encoding
-        m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, true);
-    }
-
     LOGI("X rc = %d", rc);
     return rc;
 }
@@ -3753,10 +3159,6 @@ int QCamera2HardwareInterface::stopRecording()
     }
     int rc = stopChannel(QCAMERA_CH_TYPE_VIDEO);
 
-    m_cbNotifier.flushVideoNotifications();
-    // Disable power hint for video encoding
-    m_perfLock.powerHint(POWER_HINT_VIDEO_ENCODE, false);
-    //mVideoMem = NULL;
     LOGI("X rc = %d", rc);
     return rc;
 }
@@ -3777,9 +3179,8 @@ int QCamera2HardwareInterface::releaseRecordingFrame(const void * opaque)
 {
     int32_t rc = UNKNOWN_ERROR;
     QCameraVideoChannel *pChannel =
-            (QCameraVideoChannel *)m_channels[QCAMERA_CH_TYPE_VIDEO];
+        (QCameraVideoChannel *)m_channels[QCAMERA_CH_TYPE_VIDEO];
     LOGD("opaque data = %p",opaque);
-
     if(pChannel != NULL) {
         rc = pChannel->releaseFrame(opaque, mStoreMetaDataInFrame > 0);
     }
@@ -3802,6 +3203,8 @@ int QCamera2HardwareInterface::autoFocus()
     int rc = NO_ERROR;
     cam_focus_mode_type focusMode = mParameters.getFocusMode();
     LOGH("E");
+
+    m_currentFocusState = CAM_AF_STATE_INACTIVE;
 
     switch (focusMode) {
     case CAM_FOCUS_MODE_AUTO:
@@ -3945,10 +3348,6 @@ int32_t QCamera2HardwareInterface::unconfigureAdvancedCapture()
 {
     int32_t rc = NO_ERROR;
 
-    /*Disable Quadra CFA mode*/
-    //LOGH("Disabling Quadra CFA mode");
-    //mParameters.setQuadraCfaMode(false, true);
-
     if (mAdvancedCaptureConfigured) {
 
         mAdvancedCaptureConfigured = false;
@@ -3966,14 +3365,12 @@ int32_t QCamera2HardwareInterface::unconfigureAdvancedCapture()
             rc = mParameters.stopAEBracket();
         } else if ((mParameters.isChromaFlashEnabled())
                 || (mFlashNeeded && !mLongshotEnabled)
-                || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)
-                || (mParameters.getManualCaptureMode() >= CAM_MANUAL_CAPTURE_TYPE_2)) {
+                || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)) {
             rc = mParameters.resetFrameCapture(TRUE);
         } else if (mParameters.isUbiFocusEnabled() || mParameters.isUbiRefocus()) {
             rc = configureAFBracketing(false);
         } else if (mParameters.isOptiZoomEnabled()) {
             rc = mParameters.setAndCommitZoom(mZoomLevel);
-            setDisplaySkip(FALSE, CAMERA_MAX_PARAM_APPLY_DELAY);
         } else if (mParameters.isStillMoreEnabled()) {
             cam_still_more_t stillmore_config = mParameters.getStillMoreSettings();
             stillmore_config.burst_count = 0;
@@ -4019,15 +3416,12 @@ int32_t QCamera2HardwareInterface::configureAdvancedCapture()
         LOGE("Cannot support Advanced capture modes");
         return rc;
     }
-    /*Enable Quadra CFA mode*/
-    //LOGH("Enabling Quadra CFA mode");
-    //mParameters.setQuadraCfaMode(true, true);
 
     setOutputImageCount(0);
     mInputCount = 0;
     mAdvancedCaptureConfigured = true;
     /* Display should be disabled for advanced modes */
-    bool bSkipDisplay = true;
+    bool bDisplay = false;
 
     if (getRelatedCamSyncInfo()->mode == CAM_MODE_SECONDARY) {
         // no Advance capture settings for Aux camera
@@ -4038,7 +3432,7 @@ int32_t QCamera2HardwareInterface::configureAdvancedCapture()
     /* Do not stop display if in stillmore livesnapshot */
     if (mParameters.isStillMoreEnabled() &&
             mParameters.isSeeMoreEnabled()) {
-        bSkipDisplay = false;
+        bDisplay = true;
     }
     if (mParameters.isUbiFocusEnabled() || mParameters.isUbiRefocus()) {
         rc = configureAFBracketing();
@@ -4061,20 +3455,19 @@ int32_t QCamera2HardwareInterface::configureAdvancedCapture()
     } else if (mParameters.isStillMoreEnabled()) {
         rc = configureStillMore();
     } else if ((mParameters.isChromaFlashEnabled())
-            || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)
-            || (mParameters.getManualCaptureMode() >= CAM_MANUAL_CAPTURE_TYPE_2)) {
+            || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)) {
         rc = mParameters.configFrameCapture(TRUE);
     } else if (mFlashNeeded && !mLongshotEnabled) {
         rc = mParameters.configFrameCapture(TRUE);
-        bSkipDisplay = false;
+        bDisplay = true;
     } else {
         LOGH("Advanced Capture feature not enabled!! ");
         mAdvancedCaptureConfigured = false;
-        bSkipDisplay = false;
+        bDisplay = true;
     }
 
     LOGH("Stop preview temporarily for advanced captures");
-    setDisplaySkip(bSkipDisplay);
+    m_stateMachine.setDisplayFrame(bDisplay);
 
     LOGH("X rc = %d", rc);
     return rc;
@@ -4341,8 +3734,7 @@ int32_t QCamera2HardwareInterface::stopAdvancedCapture(
         rc = pChannel->stopAdvancedCapture(MM_CAMERA_AF_BRACKETING);
     } else if (mParameters.isChromaFlashEnabled()
             || (mFlashNeeded && !mLongshotEnabled)
-            || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)
-            || (mParameters.getManualCaptureMode() >= CAM_MANUAL_CAPTURE_TYPE_2)) {
+            || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)) {
         rc = pChannel->stopAdvancedCapture(MM_CAMERA_FRAME_CAPTURE);
     } else if(mParameters.isHDREnabled()
             || mParameters.isAEBracketEnabled()) {
@@ -4387,58 +3779,13 @@ int32_t QCamera2HardwareInterface::startAdvancedCapture(
         rc = pChannel->startAdvancedCapture(MM_CAMERA_AE_BRACKETING);
     } else if (mParameters.isChromaFlashEnabled()
             || (mFlashNeeded && !mLongshotEnabled)
-            || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)
-            || (mParameters.getManualCaptureMode() >= CAM_MANUAL_CAPTURE_TYPE_2)) {
+            || (mParameters.getLowLightLevel() != CAM_LOW_LIGHT_OFF)) {
         cam_capture_frame_config_t config = mParameters.getCaptureFrameConfig();
         rc = pChannel->startAdvancedCapture(MM_CAMERA_FRAME_CAPTURE, &config);
     } else {
         LOGE("No Advanced Capture feature enabled!");
         rc = BAD_VALUE;
     }
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : preTakePicture
- *
- * DESCRIPTION: Prepare take picture impl, Restarts preview if necessary
- *
- * PARAMETERS : none
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::preTakePicture()
-{
-    int32_t rc = NO_ERROR;
-    LOGH("E");
-    if (mParameters.getRecordingHintValue() == true) {
-
-        // Give HWI control to restart preview only in single camera mode.
-        // In dual-cam mode, this control belongs to muxer.
-        if (getRelatedCamSyncInfo()->sync_control != CAM_SYNC_RELATED_SENSORS_ON) {
-            LOGH("restart preview if rec hint is true and preview is running");
-            stopPreview();
-            mParameters.updateRecordingHintValue(FALSE);
-            // start preview again
-            rc = preparePreview();
-            if (rc == NO_ERROR) {
-                rc = startPreview();
-                if (rc != NO_ERROR) {
-                    unpreparePreview();
-                }
-            }
-        }
-        else
-        {
-            // For dual cam mode, update the flag mPreviewRestartNeeded to true
-            // Restart control will be handled by muxer.
-            mPreviewRestartNeeded = true;
-        }
-    }
-
-    LOGH("X rc = %d", rc);
     return rc;
 }
 
@@ -4488,20 +3835,10 @@ int QCamera2HardwareInterface::takePicture()
 
     if (mParameters.isZSLMode()) {
         QCameraChannel *pChannel = m_channels[QCAMERA_CH_TYPE_ZSL];
-        QCameraPicChannel *pPicChannel = (QCameraPicChannel *)pChannel;
-        if (NULL != pPicChannel) {
+        QCameraPicChannel *pZSLChannel = (QCameraPicChannel *)pChannel;
+        if (NULL != pZSLChannel) {
 
-            if (mParameters.getofflineRAW()) {
-                startRAWChannel(pPicChannel);
-                pPicChannel = (QCameraPicChannel *)m_channels[QCAMERA_CH_TYPE_RAW];
-                if (pPicChannel == NULL) {
-                    LOGE("RAW Channel is NULL in Manual capture mode");
-                    stopRAWChannel();
-                    return UNKNOWN_ERROR;
-                }
-            }
-
-            rc = configureOnlineRotation(*pPicChannel);
+            rc = configureOnlineRotation(*pZSLChannel);
             if (rc != NO_ERROR) {
                 LOGE("online rotation failed");
                 return rc;
@@ -4511,7 +3848,7 @@ int QCamera2HardwareInterface::takePicture()
             DeferWorkArgs args;
             memset(&args, 0, sizeof(DeferWorkArgs));
 
-            args.pprocArgs = pPicChannel;
+            args.pprocArgs = pZSLChannel;
 
             // No need to wait for mInitPProcJob here, because it was
             // queued in startPreview, and will definitely be processed before
@@ -4563,16 +3900,12 @@ int QCamera2HardwareInterface::takePicture()
             mJpegJob = queueDeferredWork(CMD_DEF_CREATE_JPEG_SESSION,
                     args);
             if (mJpegJob == 0) {
-                LOGE("Failed to queue CREATE_JPEG_SESSION");
-                if (NO_ERROR != waitDeferredWork(mReprocJob)) {
-                        LOGE("Reprocess Deferred work was failed");
-                }
-                m_postprocessor.stop();
+                LOGE("Failure: Unable to create jpeg session");
                 return -ENOMEM;
             }
 
             if (mAdvancedCaptureConfigured) {
-                rc = startAdvancedCapture(pPicChannel);
+                rc = startAdvancedCapture(pZSLChannel);
                 if (rc != NO_ERROR) {
                     LOGE("cannot start zsl advanced capture");
                     return rc;
@@ -4581,7 +3914,7 @@ int QCamera2HardwareInterface::takePicture()
             if (mLongshotEnabled && mPrepSnapRun) {
                 mCameraHandle->ops->start_zsl_snapshot(
                         mCameraHandle->camera_handle,
-                        pPicChannel->getMyHandle());
+                        pZSLChannel->getMyHandle());
             }
             // If frame sync is ON and it is a SECONDARY camera,
             // we do not need to send the take picture command to interface
@@ -4590,14 +3923,13 @@ int QCamera2HardwareInterface::takePicture()
             memset(&buf, 0x0, sizeof(buf));
             if ((!mParameters.isAdvCamFeaturesEnabled() &&
                     !mFlashNeeded &&
-                    !isLongshotEnabled() &&
-                    isFrameSyncEnabled()) &&
+                    getRelatedCamSyncInfo()->is_frame_sync_enabled) &&
                     (getRelatedCamSyncInfo()->sync_control ==
                     CAM_SYNC_RELATED_SENSORS_ON)) {
                 if (getRelatedCamSyncInfo()->mode == CAM_MODE_PRIMARY) {
                     buf.type = MM_CAMERA_REQ_FRAME_SYNC_BUF;
                     buf.num_buf_requested = numSnapshots;
-                    rc = pPicChannel->takePicture(&buf);
+                    rc = pZSLChannel->takePicture(&buf);
                     if (rc != NO_ERROR) {
                         LOGE("FS_DBG cannot take ZSL picture, stop pproc");
                         if (NO_ERROR != waitDeferredWork(mReprocJob)) {
@@ -4617,7 +3949,7 @@ int QCamera2HardwareInterface::takePicture()
                 buf.type = MM_CAMERA_REQ_SUPER_BUF;
                 buf.num_buf_requested = numSnapshots;
                 buf.num_retro_buf_requested = numRetroSnapshots;
-                rc = pPicChannel->takePicture(&buf);
+                rc = pZSLChannel->takePicture(&buf);
                 if (rc != NO_ERROR) {
                     LOGE("cannot take ZSL picture, stop pproc");
                         if (NO_ERROR != waitDeferredWork(mReprocJob)) {
@@ -4643,7 +3975,7 @@ int QCamera2HardwareInterface::takePicture()
                 mParameters.isNV16PictureFormat() ||
                 mParameters.isNV21PictureFormat()) {
 
-            //STOP Preview for Non ZSL use case
+            //Stop Preview for Non ZSL use case
             stopPreview();
 
             //Config CAPTURE channels
@@ -4686,10 +4018,6 @@ int QCamera2HardwareInterface::takePicture()
                         args);
                 if (mJpegJob == 0) {
                     LOGE("Failed to queue CREATE_JPEG_SESSION");
-                    if (NO_ERROR != waitDeferredWork(mReprocJob)) {
-                        LOGE("Reprocess Deferred work was failed");
-                    }
-                    m_postprocessor.stop();
                     return -ENOMEM;
                 }
 
@@ -4758,7 +4086,7 @@ int QCamera2HardwareInterface::takePicture()
                 return rc;
             }
 
-            rc = addChannel(QCAMERA_CH_TYPE_RAW);
+            rc = addRawChannel();
             if (rc == NO_ERROR) {
                 // start postprocessor
                 if (NO_ERROR != waitDeferredWork(mInitPProcJob)) {
@@ -4786,9 +4114,6 @@ int QCamera2HardwareInterface::takePicture()
             }
         }
     }
-
-    //When take picture, stop sending preview callbacks to APP
-    m_stateMachine.setPreviewCallbackNeeded(false);
     LOGI("X rc = %d", rc);
     return rc;
 }
@@ -4814,8 +4139,7 @@ int32_t QCamera2HardwareInterface::configureOnlineRotation(QCameraChannel &ch)
     for (uint8_t i = 0; i < ch.getNumOfStreams(); i++) {
         QCameraStream *stream = ch.getStreamByIndex(i);
         if ((NULL != stream) &&
-                ((CAM_STREAM_TYPE_SNAPSHOT == stream->getMyType())
-                || (CAM_STREAM_TYPE_RAW == stream->getMyType()))) {
+                (CAM_STREAM_TYPE_SNAPSHOT == stream->getMyType())) {
             pStream = stream;
             break;
         }
@@ -4922,7 +4246,6 @@ int QCamera2HardwareInterface::stopCaptureChannel(bool destroy)
     if (mParameters.isJpegPictureFormat() ||
         mParameters.isNV16PictureFormat() ||
         mParameters.isNV21PictureFormat()) {
-        //mParameters.setQuadraCfaMode(false, true);
         rc = stopChannel(QCAMERA_CH_TYPE_CAPTURE);
         if (destroy && (NO_ERROR == rc)) {
             // Destroy camera channel but dont release context
@@ -4955,23 +4278,18 @@ int QCamera2HardwareInterface::cancelPicture()
 
     unconfigureAdvancedCapture();
     LOGH("Enable display frames again");
-    setDisplaySkip(FALSE);
+    m_stateMachine.setDisplayFrame(TRUE);
 
     if (!mLongshotEnabled) {
         m_perfLock.lock_rel();
     }
 
     if (mParameters.isZSLMode()) {
-        QCameraPicChannel *pPicChannel = NULL;
-        if (mParameters.getofflineRAW()) {
-            pPicChannel = (QCameraPicChannel *)m_channels[QCAMERA_CH_TYPE_RAW];
-        } else {
-            pPicChannel = (QCameraPicChannel *)m_channels[QCAMERA_CH_TYPE_ZSL];
-        }
-        if (NULL != pPicChannel) {
-            pPicChannel->cancelPicture();
-            stopRAWChannel();
-            stopAdvancedCapture(pPicChannel);
+        QCameraPicChannel *pZSLChannel =
+            (QCameraPicChannel *)m_channels[QCAMERA_CH_TYPE_ZSL];
+        if (NULL != pZSLChannel) {
+            stopAdvancedCapture(pZSLChannel);
+            pZSLChannel->cancelPicture();
         }
     } else {
 
@@ -5035,11 +4353,7 @@ void* Live_Snapshot_thread (void* data)
         LOGE("take_picture_thread: NULL camera device");
         return (void *)BAD_VALUE;
     }
-    if (hw->bLiveSnapshot) {
-        hw->takeLiveSnapshot_internal();
-    } else {
-        hw->cancelLiveSnapshot_internal();
-    }
+    hw->takeLiveSnapshot_internal();
     return (void* )NULL;
 }
 
@@ -5093,11 +4407,6 @@ void* Int_Pic_thread (void* data)
 int QCamera2HardwareInterface::takeLiveSnapshot()
 {
     int rc = NO_ERROR;
-    if (mLiveSnapshotThread != 0) {
-        pthread_join(mLiveSnapshotThread,NULL);
-        mLiveSnapshotThread = 0;
-    }
-    bLiveSnapshot = true;
     rc= pthread_create(&mLiveSnapshotThread, NULL, Live_Snapshot_thread, (void *) this);
     if (!rc) {
         pthread_setname_np(mLiveSnapshotThread, "CAM_liveSnap");
@@ -5261,7 +4570,7 @@ int QCamera2HardwareInterface::takeBackendPic_internal(bool *JpegMemOpt, char *r
         //setting it to a default know value for this task
         property_set("persist.camera.raw.format", "18");
 
-        rc = addChannel(QCAMERA_CH_TYPE_RAW);
+        rc = addRawChannel();
         if (rc == NO_ERROR) {
             // start postprocessor
             if (NO_ERROR != waitDeferredWork(mInitPProcJob)) {
@@ -5345,9 +4654,6 @@ int QCamera2HardwareInterface::takeLiveSnapshot_internal()
     int rc = NO_ERROR;
 
     QCameraChannel *pChannel = NULL;
-    QCameraChannel *pPreviewChannel = NULL;
-    QCameraStream  *pPreviewStream = NULL;
-    QCameraStream  *pStream = NULL;
 
     //Set rotation value from user settings as Jpeg rotation
     //to configure back-end modules.
@@ -5360,106 +4666,28 @@ int QCamera2HardwareInterface::takeLiveSnapshot_internal()
         goto end;
     }
 
-    if (isLowPowerMode()) {
-        pChannel = m_channels[QCAMERA_CH_TYPE_VIDEO];
-    } else {
-        pChannel = m_channels[QCAMERA_CH_TYPE_SNAPSHOT];
+    // start post processor
+    if (NO_ERROR != waitDeferredWork(mInitPProcJob)) {
+        LOGE("Init PProc Deferred work failed");
+        return UNKNOWN_ERROR;
+    }
+    rc = m_postprocessor.start(m_channels[QCAMERA_CH_TYPE_SNAPSHOT]);
+    if (NO_ERROR != rc) {
+        LOGE("Post-processor start failed %d", rc);
+        goto end;
     }
 
+    pChannel = m_channels[QCAMERA_CH_TYPE_SNAPSHOT];
     if (NULL == pChannel) {
-        LOGE("Snapshot/Video channel not initialized");
+        LOGE("Snapshot channel not initialized");
         rc = NO_INIT;
         goto end;
     }
-
-    // Check if all preview buffers are mapped before creating
-    // a jpeg session as preview stream buffers are queried during the same
-    pPreviewChannel = m_channels[QCAMERA_CH_TYPE_PREVIEW];
-    if (pPreviewChannel != NULL) {
-        uint32_t numStreams = pPreviewChannel->getNumOfStreams();
-
-        for (uint8_t i = 0 ; i < numStreams ; i++ ) {
-            pStream = pPreviewChannel->getStreamByIndex(i);
-            if (!pStream)
-                continue;
-            if (CAM_STREAM_TYPE_PREVIEW == pStream->getMyType()) {
-                pPreviewStream = pStream;
-                break;
-            }
-        }
-
-        if (pPreviewStream != NULL) {
-            Mutex::Autolock l(mMapLock);
-            QCameraMemory *pMemory = pStream->getStreamBufs();
-            if (!pMemory) {
-                LOGE("Error!! pMemory is NULL");
-                return -ENOMEM;
-            }
-
-            uint8_t waitCnt = 2;
-            while (!pMemory->checkIfAllBuffersMapped() && (waitCnt > 0)) {
-                LOGL(" Waiting for preview buffers to be mapped");
-                mMapCond.waitRelative(
-                        mMapLock, CAMERA_DEFERRED_MAP_BUF_TIMEOUT);
-                LOGL("Wait completed!!");
-                waitCnt--;
-            }
-            // If all buffers are not mapped after retries, assert
-            assert(pMemory->checkIfAllBuffersMapped());
-        } else {
-            assert(pPreviewStream);
-        }
-    }
-
-    DeferWorkArgs args;
-    memset(&args, 0, sizeof(DeferWorkArgs));
-
-    args.pprocArgs = pChannel;
-
-    // No need to wait for mInitPProcJob here, because it was
-    // queued in startPreview, and will definitely be processed before
-    // mReprocJob can begin.
-    mReprocJob = queueDeferredWork(CMD_DEF_PPROC_START,
-            args);
-    if (mReprocJob == 0) {
-        LOGE("Failed to queue CMD_DEF_PPROC_START");
-        rc = -ENOMEM;
-        goto end;
-    }
-
-    // Create JPEG session
-    mJpegJob = queueDeferredWork(CMD_DEF_CREATE_JPEG_SESSION,
-            args);
-    if (mJpegJob == 0) {
-        LOGE("Failed to queue CREATE_JPEG_SESSION");
-        if (NO_ERROR != waitDeferredWork(mReprocJob)) {
-            LOGE("Reprocess Deferred work was failed");
-        }
-        m_postprocessor.stop();
-        rc = -ENOMEM;
-        goto end;
-    }
-
-    if (isLowPowerMode()) {
-        mm_camera_req_buf_t buf;
-        memset(&buf, 0x0, sizeof(buf));
-        buf.type = MM_CAMERA_REQ_SUPER_BUF;
-        buf.num_buf_requested = 1;
-        rc = ((QCameraVideoChannel*)pChannel)->takePicture(&buf);
-        goto end;
-    }
-
     //Disable reprocess for 4K liveshot case
     if (!mParameters.is4k2kVideoResolution()) {
         rc = configureOnlineRotation(*m_channels[QCAMERA_CH_TYPE_SNAPSHOT]);
         if (rc != NO_ERROR) {
             LOGE("online rotation failed");
-            if (NO_ERROR != waitDeferredWork(mReprocJob)) {
-                LOGE("Reprocess Deferred work was failed");
-            }
-            if (NO_ERROR != waitDeferredWork(mJpegJob)) {
-                LOGE("Jpeg Deferred work was failed");
-            }
             m_postprocessor.stop();
             return rc;
         }
@@ -5497,7 +4725,6 @@ int QCamera2HardwareInterface::takeLiveSnapshot_internal()
             // Find and try to link a metadata stream from preview channel
             QCameraChannel *pMetaChannel = NULL;
             QCameraStream *pMetaStream = NULL;
-            QCameraStream *pPreviewStream = NULL;
 
             if (m_channels[QCAMERA_CH_TYPE_PREVIEW] != NULL) {
                 pMetaChannel = m_channels[QCAMERA_CH_TYPE_PREVIEW];
@@ -5505,12 +4732,10 @@ int QCamera2HardwareInterface::takeLiveSnapshot_internal()
                 QCameraStream *pStream = NULL;
                 for (uint32_t i = 0 ; i < streamNum ; i++ ) {
                     pStream = pMetaChannel->getStreamByIndex(i);
-                    if (NULL != pStream) {
-                        if (CAM_STREAM_TYPE_METADATA == pStream->getMyType()) {
-                            pMetaStream = pStream;
-                        } else if (CAM_STREAM_TYPE_PREVIEW == pStream->getMyType()) {
-                            pPreviewStream = pStream;
-                        }
+                    if ((NULL != pStream) &&
+                            (CAM_STREAM_TYPE_METADATA == pStream->getMyType())) {
+                        pMetaStream = pStream;
+                        break;
                     }
                 }
             }
@@ -5519,12 +4744,6 @@ int QCamera2HardwareInterface::takeLiveSnapshot_internal()
                 rc = pChannel->linkStream(pMetaChannel, pMetaStream);
                 if (NO_ERROR != rc) {
                     LOGE("Metadata stream link failed %d", rc);
-                }
-            }
-            if ((NULL != pMetaChannel) && (NULL != pPreviewStream)) {
-                rc = pChannel->linkStream(pMetaChannel, pPreviewStream);
-                if (NO_ERROR != rc) {
-                    LOGE("Preview stream link failed %d", rc);
                 }
             }
         }
@@ -5553,38 +4772,18 @@ end:
 int QCamera2HardwareInterface::cancelLiveSnapshot()
 {
     int rc = NO_ERROR;
-    if (mLiveSnapshotThread != 0) {
-        pthread_join(mLiveSnapshotThread,NULL);
-        mLiveSnapshotThread = 0;
-    }
-    bLiveSnapshot = false;
-    rc= pthread_create(&mLiveSnapshotThread, NULL, Live_Snapshot_thread, (void *) this);
-    if (!rc) {
-        pthread_setname_np(mLiveSnapshotThread, "CAM_cancel_liveSnap");
-    }
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : cancelLiveSnapshot_internal
- *
- * DESCRIPTION: cancel live snapshot during recording
- *
- * PARAMETERS : none
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int QCamera2HardwareInterface::cancelLiveSnapshot_internal() {
-    int rc = NO_ERROR;
 
     unconfigureAdvancedCapture();
     LOGH("Enable display frames again");
-    setDisplaySkip(FALSE);
+    m_stateMachine.setDisplayFrame(TRUE);
 
     if (!mLongshotEnabled) {
         m_perfLock.lock_rel();
+    }
+
+    if (mLiveSnapshotThread != 0) {
+        pthread_join(mLiveSnapshotThread,NULL);
+        mLiveSnapshotThread = 0;
     }
 
     //stop post processor
@@ -5655,7 +4854,7 @@ int QCamera2HardwareInterface::putParameters(char *parms)
  *              none-zero failure code
  *==========================================================================*/
 int QCamera2HardwareInterface::sendCommand(int32_t command,
-        __unused int32_t &arg1, __unused int32_t &arg2)
+        int32_t &arg1, int32_t &/*arg2*/)
 {
     int rc = NO_ERROR;
 
@@ -5663,7 +4862,7 @@ int QCamera2HardwareInterface::sendCommand(int32_t command,
 #ifndef VANILLA_HAL
     case CAMERA_CMD_LONGSHOT_ON:
         m_perfLock.lock_acq();
-        arg1 = arg2 = 0;
+        arg1 = 0;
         // Longshot can only be enabled when image capture
         // is not active.
         if ( !m_stateMachine.isCaptureRunning() ) {
@@ -5697,10 +4896,6 @@ int QCamera2HardwareInterface::sendCommand(int32_t command,
                             // We restart here, to reset the FPS and no
                             // of buffers as per the requirement of longshot usecase.
                             arg1 = QCAMERA_SM_EVT_RESTART_PERVIEW;
-                            if (getRelatedCamSyncInfo()->sync_control ==
-                                    CAM_SYNC_RELATED_SENSORS_ON) {
-                                arg2 = QCAMERA_SM_EVT_DELAYED_RESTART;
-                            }
                         }
                     }
                 }
@@ -6020,7 +5215,6 @@ void QCamera2HardwareInterface::camEvtHandle(uint32_t /*camera_handle*/,
                         obj->mDefCond.broadcast();
                         LOGH("broadcast mDefCond signal\n");
                     }
-                    [[clang::fallthrough]];
                 default:
                     obj->processEvt(QCAMERA_SM_EVT_EVT_NOTIFY, payload);
                     break;
@@ -6140,32 +5334,6 @@ int32_t QCamera2HardwareInterface::sendEvtNotify(int32_t msg_type,
 int32_t QCamera2HardwareInterface::processAEInfo(cam_3a_params_t &ae_params)
 {
     mParameters.updateAEInfo(ae_params);
-    if (mParameters.isInstantAECEnabled()) {
-        // Reset Instant AEC info only if instant aec enabled.
-        bool bResetInstantAec = false;
-        if (ae_params.settled) {
-            // If AEC settled, reset instant AEC
-            bResetInstantAec = true;
-        } else if ((mParameters.isInstantCaptureEnabled()) &&
-                (mInstantAecFrameCount >= mParameters.getAecFrameBoundValue())) {
-            // if AEC not settled, and instant capture enabled,
-            // reset instant AEC only when frame count is
-            // more or equal to AEC frame bound value.
-            bResetInstantAec = true;
-        } else if ((mParameters.isInstantAECEnabled()) &&
-                (mInstantAecFrameCount >= mParameters.getAecSkipDisplayFrameBound())) {
-            // if AEC not settled, and only instant AEC enabled,
-            // reset instant AEC only when frame count is
-            // more or equal to AEC skip display frame bound value.
-            bResetInstantAec = true;
-        }
-
-        if (bResetInstantAec) {
-            LOGD("setting instant AEC to false");
-            mParameters.setInstantAEC(false, true);
-            mInstantAecFrameCount = 0;
-        }
-    }
     return NO_ERROR;
 }
 
@@ -6244,12 +5412,13 @@ int32_t QCamera2HardwareInterface::processAutoFocusEvent(cam_auto_focus_data_t &
         mParameters.updateFocusDistances(&focus_data.focus_dist);
 
         //flush any old snapshot frames in ZSL Q which are not focused.
-        if (mParameters.isZSLMode() && focus_data.flush_info.needFlush ) {
+        if ((CAM_AF_STATE_FOCUSED_LOCKED == focus_data.focus_state) &&
+                mParameters.isZSLMode()) {
             QCameraPicChannel *pZSLChannel =
                     (QCameraPicChannel *)m_channels[QCAMERA_CH_TYPE_ZSL];
             if (NULL != pZSLChannel) {
                 //flush the zsl-buffer
-                uint32_t flush_frame_idx = focus_data.flush_info.focused_frame_idx;
+                uint32_t flush_frame_idx = focus_data.focused_frame_idx;
                 LOGD("flush the zsl-buffer before frame = %u.", flush_frame_idx);
                 pZSLChannel->flushSuperbuffer(flush_frame_idx);
             }
@@ -6290,12 +5459,14 @@ int32_t QCamera2HardwareInterface::processAutoFocusEvent(cam_auto_focus_data_t &
             // update focus distance
             mParameters.updateFocusDistances(&focus_data.focus_dist);
 
-            if (mParameters.isZSLMode() && focus_data.flush_info.needFlush ) {
+            if ((focusMode == CAM_FOCUS_MODE_CONTINOUS_PICTURE) &&
+                    (CAM_AF_STATE_FOCUSED_LOCKED == focus_data.focus_state) &&
+                    mParameters.isZSLMode()) {
                 QCameraPicChannel *pZSLChannel =
                         (QCameraPicChannel *)m_channels[QCAMERA_CH_TYPE_ZSL];
                 if (NULL != pZSLChannel) {
                     //flush the zsl-buffer
-                    uint32_t flush_frame_idx = focus_data.flush_info.focused_frame_idx;
+                    uint32_t flush_frame_idx = focus_data.focused_frame_idx;
                     LOGD("flush the zsl-buffer before frame = %u.", flush_frame_idx);
                     pZSLChannel->flushSuperbuffer(flush_frame_idx);
                 }
@@ -6419,8 +5590,7 @@ int32_t QCamera2HardwareInterface::processRetroAECUnlock()
  *              NO_ERROR  -- success
  *              none-zero failure code
  *==========================================================================*/
-int32_t QCamera2HardwareInterface::processHDRData(
-        __unused cam_asd_hdr_scene_data_t hdr_scene)
+int32_t QCamera2HardwareInterface::processHDRData(cam_asd_hdr_scene_data_t hdr_scene)
 {
     int rc = NO_ERROR;
 
@@ -6485,7 +5655,7 @@ int32_t QCamera2HardwareInterface::processHDRData(
 /*===========================================================================
  * FUNCTION   : transAwbMetaToParams
  *
- * DESCRIPTION: translate awb params from metadata callback to QCameraParametersIntf
+ * DESCRIPTION: translate awb params from metadata callback to QCameraParameters
  *
  * PARAMETERS :
  *   @awb_params : awb params from metadata callback
@@ -6543,49 +5713,48 @@ int32_t QCamera2HardwareInterface::processPrepSnapshotDoneEvent(
  *              NO_ERROR  -- success
  *              none-zero failure code
  *==========================================================================*/
-int32_t QCamera2HardwareInterface::processASDUpdate(
-        __unused cam_asd_decision_t asd_decision)
+int32_t QCamera2HardwareInterface::processASDUpdate(cam_auto_scene_t scene)
 {
+    size_t data_len = sizeof(cam_auto_scene_t);
+    size_t buffer_len = 1 *sizeof(int)       //meta type
+                      + 1 *sizeof(int)       //data len
+                      + data_len;            //data
+    camera_memory_t *asdBuffer = mGetMemory(-1,
+                                             buffer_len,
+                                             1,
+                                             mCallbackCookie);
+    if ( NULL == asdBuffer ) {
+        LOGE("Not enough memory for histogram data");
+        return NO_MEMORY;
+    }
+
+    int *pASDData = (int *)asdBuffer->data;
+    if (pASDData == NULL) {
+        LOGE("memory data ptr is NULL");
+        return UNKNOWN_ERROR;
+    }
 
 #ifndef VANILLA_HAL
-    if ( msgTypeEnabled(CAMERA_MSG_META_DATA) ) {
-        size_t data_len = sizeof(cam_auto_scene_t);
-        size_t buffer_len = 1 *sizeof(int)       //meta type
-                + 1 *sizeof(int)       //data len
-                + data_len;            //data
-        camera_memory_t *asdBuffer = mGetMemory(-1,
-                buffer_len, 1, mCallbackCookie);
-        if ( NULL == asdBuffer ) {
-            LOGE("Not enough memory for histogram data");
-            return NO_MEMORY;
-        }
+    pASDData[0] = CAMERA_META_DATA_ASD;
+    pASDData[1] = (int)data_len;
+    pASDData[2] = scene;
 
-        int *pASDData = (int *)asdBuffer->data;
-        if (pASDData == NULL) {
-            LOGE("memory data ptr is NULL");
-            return UNKNOWN_ERROR;
-        }
-
-        pASDData[0] = CAMERA_META_DATA_ASD;
-        pASDData[1] = (int)data_len;
-        pASDData[2] = asd_decision.detected_scene;
-
-        qcamera_callback_argm_t cbArg;
-        memset(&cbArg, 0, sizeof(qcamera_callback_argm_t));
-        cbArg.cb_type = QCAMERA_DATA_CALLBACK;
-        cbArg.msg_type = CAMERA_MSG_META_DATA;
-        cbArg.data = asdBuffer;
-        cbArg.user_data = asdBuffer;
-        cbArg.cookie = this;
-        cbArg.release_cb = releaseCameraMemory;
-        int32_t rc = m_cbNotifier.notifyCallback(cbArg);
-        if (rc != NO_ERROR) {
-            LOGE("fail sending notification");
-            asdBuffer->release(asdBuffer);
-        }
+    qcamera_callback_argm_t cbArg;
+    memset(&cbArg, 0, sizeof(qcamera_callback_argm_t));
+    cbArg.cb_type = QCAMERA_DATA_CALLBACK;
+    cbArg.msg_type = CAMERA_MSG_META_DATA;
+    cbArg.data = asdBuffer;
+    cbArg.user_data = asdBuffer;
+    cbArg.cookie = this;
+    cbArg.release_cb = releaseCameraMemory;
+    int32_t rc = m_cbNotifier.notifyCallback(cbArg);
+    if (rc != NO_ERROR) {
+        LOGE("fail sending notification");
+        asdBuffer->release(asdBuffer);
     }
 #endif
     return NO_ERROR;
+
 }
 
 /*===========================================================================
@@ -6814,25 +5983,9 @@ int32_t QCamera2HardwareInterface::addStreamToChannel(QCameraChannel *pChannel,
     }
 
     cam_padding_info_t padding_info;
-
     if (streamType == CAM_STREAM_TYPE_ANALYSIS) {
-        cam_analysis_info_t analysisInfo;
-        cam_feature_mask_t featureMask;
-
-        featureMask = 0;
-        mParameters.getStreamPpMask(CAM_STREAM_TYPE_ANALYSIS, featureMask);
-        rc = mParameters.getAnalysisInfo(
-                ((mParameters.getRecordingHintValue() == true) &&
-                 mParameters.fdModeInVideo()),
-                FALSE,
-                featureMask,
-                &analysisInfo);
-        if (rc != NO_ERROR) {
-            LOGE("getAnalysisInfo failed, ret = %d", rc);
-            return rc;
-        }
-
-        padding_info = analysisInfo.analysis_padding_info;
+        padding_info =
+                gCamCapability[mCameraId]->analysis_padding_info;
     } else {
         padding_info =
                 gCamCapability[mCameraId]->padding_info;
@@ -6931,7 +6084,7 @@ int32_t QCamera2HardwareInterface::addPreviewChannel()
         }
     }
 
-    if (((mParameters.fdModeInVideo())
+    if (((mParameters.isFDInVideoEnabled())
             || (mParameters.getDcrf() == true)
             || (mParameters.getRecordingHintValue() != true))
             && (!mParameters.isSecureMode())) {
@@ -6994,20 +6147,8 @@ int32_t QCamera2HardwareInterface::addVideoChannel()
         return NO_MEMORY;
     }
 
-    if (isLowPowerMode()) {
-        mm_camera_channel_attr_t attr;
-        memset(&attr, 0, sizeof(mm_camera_channel_attr_t));
-        attr.notify_mode = MM_CAMERA_SUPER_BUF_NOTIFY_BURST;
-        attr.look_back = 0; //wait for future frame for liveshot
-        attr.post_frame_skip = mParameters.getZSLBurstInterval();
-        attr.water_mark = 1; //hold min buffers possible in Q
-        attr.max_unmatched_frames = mParameters.getMaxUnmatchedFramesInQueue();
-        rc = pChannel->init(&attr, snapshot_channel_cb_routine, this);
-    } else {
-        // preview only channel, don't need bundle attr and cb
-        rc = pChannel->init(NULL, NULL, NULL);
-    }
-
+    // preview only channel, don't need bundle attr and cb
+    rc = pChannel->init(NULL, NULL, NULL);
     if (rc != 0) {
         LOGE("init video channel failed, ret = %d", rc);
         delete pChannel;
@@ -7060,9 +6201,9 @@ int32_t QCamera2HardwareInterface::addSnapshotChannel()
     mm_camera_channel_attr_t attr;
     memset(&attr, 0, sizeof(mm_camera_channel_attr_t));
     attr.notify_mode = MM_CAMERA_SUPER_BUF_NOTIFY_CONTINUOUS;
-    attr.look_back = 0; //wait for future frame for liveshot
+    attr.look_back = mParameters.getZSLBackLookCount();
     attr.post_frame_skip = mParameters.getZSLBurstInterval();
-    attr.water_mark = 1; //hold min buffers possible in Q
+    attr.water_mark = mParameters.getZSLQueueDepth();
     attr.max_unmatched_frames = mParameters.getMaxUnmatchedFramesInQueue();
     attr.priority = MM_CAMERA_SUPER_BUF_PRIORITY_LOW;
     rc = pChannel->init(&attr, snapshot_channel_cb_routine, this);
@@ -7113,47 +6254,24 @@ int32_t QCamera2HardwareInterface::addRawChannel()
         return NO_MEMORY;
     }
 
-    if (mParameters.getofflineRAW()) {
-        mm_camera_channel_attr_t attr;
-        memset(&attr, 0, sizeof(mm_camera_channel_attr_t));
-        attr.notify_mode = MM_CAMERA_SUPER_BUF_NOTIFY_BURST;
-        attr.look_back = mParameters.getZSLBackLookCount();
-        attr.post_frame_skip = mParameters.getZSLBurstInterval();
-        attr.water_mark = 1;
-        attr.max_unmatched_frames = mParameters.getMaxUnmatchedFramesInQueue();
-        rc = pChannel->init(&attr, raw_channel_cb_routine, this);
-        if (rc != NO_ERROR) {
-            LOGE("init RAW channel failed, ret = %d", rc);
-            delete pChannel;
-            return rc;
-        }
-    } else {
-        rc = pChannel->init(NULL, NULL, NULL);
-        if (rc != NO_ERROR) {
-            LOGE("init raw channel failed, ret = %d", rc);
-            delete pChannel;
-            return rc;
-        }
+    rc = pChannel->init(NULL, NULL, NULL);
+    if (rc != NO_ERROR) {
+        LOGE("init raw channel failed, ret = %d", rc);
+        delete pChannel;
+        return rc;
     }
 
-    if (!mParameters.isZSLMode()) {
-        // meta data stream always coexists with snapshot in regular RAW capture case
-        rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_METADATA,
-                metadata_stream_cb_routine, this);
-        if (rc != NO_ERROR) {
-            LOGE("add metadata stream failed, ret = %d", rc);
-            delete pChannel;
-            return rc;
-        }
+    // meta data stream always coexists with snapshot in regular RAW capture case
+    rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_METADATA,
+                            metadata_stream_cb_routine, this);
+    if (rc != NO_ERROR) {
+        LOGE("add metadata stream failed, ret = %d", rc);
+        delete pChannel;
+        return rc;
     }
 
-    if (mParameters.getofflineRAW()) {
-        rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_RAW,
-                NULL, this);
-    } else {
-        rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_RAW,
-                raw_stream_cb_routine, this);
-    }
+    rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_RAW,
+                            raw_stream_cb_routine, this);
     if (rc != NO_ERROR) {
         LOGE("add snapshot stream failed, ret = %d", rc);
         delete pChannel;
@@ -7205,16 +6323,11 @@ int32_t QCamera2HardwareInterface::addZSLChannel()
     }
     attr.look_back = mParameters.getZSLBackLookCount();
     attr.post_frame_skip = mParameters.getZSLBurstInterval();
-    if (mParameters.isOEMFeatEnabled()) {
-        attr.post_frame_skip++;
-    }
     attr.water_mark = mParameters.getZSLQueueDepth();
     attr.max_unmatched_frames = mParameters.getMaxUnmatchedFramesInQueue();
-    attr.user_expected_frame_id =
-        mParameters.isInstantCaptureEnabled() ? (uint8_t)mParameters.getAecFrameBoundValue() : 0;
 
     //Enabled matched queue
-    if (isFrameSyncEnabled()) {
+    if (getRelatedCamSyncInfo()->is_frame_sync_enabled) {
         LOGH("Enabling frame sync for dual camera, camera Id: %d",
                  mCameraId);
         attr.enable_frame_sync = 1;
@@ -7272,7 +6385,7 @@ int32_t QCamera2HardwareInterface::addZSLChannel()
 
     property_get("persist.camera.raw_yuv", value, "0");
     raw_yuv = atoi(value) > 0 ? true : false;
-    if (raw_yuv) {
+    if ( raw_yuv ) {
         rc = addStreamToChannel(pChannel,
                                 CAM_STREAM_TYPE_RAW,
                                 NULL,
@@ -7349,7 +6462,15 @@ int32_t QCamera2HardwareInterface::addCaptureChannel()
         return rc;
     }
 
-    if (mLongshotEnabled) {
+    if (!mLongshotEnabled) {
+        rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_POSTVIEW,
+                                NULL, this);
+
+        if (rc != NO_ERROR) {
+            LOGE("add postview stream failed, ret = %d", rc);
+            return rc;
+        }
+    } else {
         rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_PREVIEW,
                                 preview_stream_cb_routine, this);
 
@@ -7359,15 +6480,6 @@ int32_t QCamera2HardwareInterface::addCaptureChannel()
         }
         pChannel->setStreamSyncCB(CAM_STREAM_TYPE_PREVIEW,
                 synchronous_stream_cb_routine);
-    //Not adding the postview stream to the capture channel if Quadra CFA is enabled.
-    } else /*if (!mParameters.getQuadraCfa())*/ {
-        rc = addStreamToChannel(pChannel, CAM_STREAM_TYPE_POSTVIEW,
-                                NULL, this);
-
-        if (rc != NO_ERROR) {
-            LOGE("add postview stream failed, ret = %d", rc);
-            return rc;
-        }
     }
 
     if (!mParameters.getofflineRAW()) {
@@ -7378,18 +6490,20 @@ int32_t QCamera2HardwareInterface::addCaptureChannel()
             return rc;
         }
     }
-
-    stream_cb_routine stream_cb = NULL;
     property_get("persist.camera.raw_yuv", value, "0");
     raw_yuv = atoi(value) > 0 ? true : false;
-
-    if (raw_yuv) {
-        stream_cb = snapshot_raw_stream_cb_routine;
-    }
-
-    if ((raw_yuv) || (mParameters.getofflineRAW())) {
-        rc = addStreamToChannel(pChannel,
-                CAM_STREAM_TYPE_RAW, stream_cb, this);
+    if ( raw_yuv ) {
+        if (!mParameters.getofflineRAW()) {
+            rc = addStreamToChannel(pChannel,
+                    CAM_STREAM_TYPE_RAW,
+                    snapshot_raw_stream_cb_routine,
+                    this);
+        } else {
+            rc = addStreamToChannel(pChannel,
+                    CAM_STREAM_TYPE_RAW,
+                    NULL,
+                    this);
+        }
         if (rc != NO_ERROR) {
             LOGE("add raw stream failed, ret = %d", rc);
             return rc;
@@ -7553,55 +6667,33 @@ int32_t QCamera2HardwareInterface::addAnalysisChannel()
  *
  * PARAMETERS :
  * @pp config:  pp config structure pointer,
- * @curIndex:  current pp channel index
- * @multipass: Flag if multipass prcessing enabled.
+ * @curCount:  current pp pass count
  *
  * RETURN     : int32_t type of status
  *              NO_ERROR  -- success
  *              none-zero failure code
  *==========================================================================*/
-int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_config,
-        int8_t curIndex, bool multipass)
+int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_config, int curCount)
 {
     int32_t rc = NO_ERROR;
-    int32_t feature_set = 0;
 
-    if (multipass) {
+    if ( curCount != mParameters.getReprocCount() ) {
         LOGW("Multi pass enabled. Total Pass = %d, cur index = %d",
-                mParameters.getReprocCount(), curIndex);
+                mParameters.getReprocCount(), curCount);
     }
 
-    LOGH("Supported pproc feature mask = %llx",
+    LOGH("Supported pproc feature mask = %x",
             gCamCapability[mCameraId]->qcom_supported_feature_mask);
-    cam_feature_mask_t feature_mask = gCamCapability[mCameraId]->qcom_supported_feature_mask;
+    uint32_t feature_mask = gCamCapability[mCameraId]->qcom_supported_feature_mask;
     int32_t zoomLevel = mParameters.getParmZoomLevel();
     uint32_t rotation = mParameters.getJpegRotation();
     int32_t effect = mParameters.getEffectValue();
 
-    pp_config.cur_reproc_count = curIndex + 1;
+    pp_config.cur_reproc_count = curCount;
     pp_config.total_reproc_count = mParameters.getReprocCount();
 
-    //Checking what feature mask to enable
-    if (curIndex == 0) {
-        /*
-        if (mParameters.getQuadraCfa()) {
-            feature_set = 2;
-        } else {
-            feature_set = 0;
-        }*/
-        feature_set = 0;
-    } else if (curIndex == 1) {
-        /*
-        if (mParameters.getQuadraCfa()) {
-            feature_set = 0;
-        } else {
-            feature_set = 1;
-        }*/
-        feature_set = 1;
-    }
-
-    switch(feature_set) {
-        case 0:
+    switch(curCount) {
+        case 1:
             //Configure feature mask for first pass of reprocessing
             //check if any effects are enabled
             if ((CAM_EFFECT_MODE_OFF != effect) &&
@@ -7713,10 +6805,6 @@ int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_confi
                 pp_config.feature_mask &= ~CAM_QCOM_FEATURE_STILLMORE;
             }
 
-            if (mParameters.isOEMFeatEnabled()) {
-                pp_config.feature_mask |= CAM_OEM_FEATURE_1;
-            }
-
             if (mParameters.getCDSMode() != CAM_CDS_MODE_OFF) {
                 if (feature_mask & CAM_QCOM_FEATURE_DSDN) {
                     pp_config.feature_mask |= CAM_QCOM_FEATURE_DSDN;
@@ -7725,9 +6813,7 @@ int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_confi
                 }
             }
 
-            if ((multipass) &&
-                    (m_postprocessor.getPPChannelCount() > 1)
-                    /*&& (!mParameters.getQuadraCfa())*/) {
+            if (curCount != mParameters.getReprocCount()) {
                 pp_config.feature_mask &= ~CAM_QCOM_FEATURE_PP_PASS_2;
                 pp_config.feature_mask &= ~CAM_QCOM_FEATURE_ROTATION;
                 pp_config.feature_mask &= ~CAM_QCOM_FEATURE_CDS;
@@ -7750,7 +6836,7 @@ int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_confi
 
             break;
 
-        case 1:
+        case 2:
             //Configure feature mask for second pass of reprocessing
             pp_config.feature_mask |= CAM_QCOM_FEATURE_PP_PASS_2;
             if ((feature_mask & CAM_QCOM_FEATURE_ROTATION) && (rotation > 0)) {
@@ -7772,19 +6858,12 @@ int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_confi
                     pp_config.feature_mask |= CAM_QCOM_FEATURE_CDS;
                 }
             }
-            pp_config.feature_mask &= ~CAM_QCOM_FEATURE_RAW_PROCESSING;
-            pp_config.feature_mask &= ~CAM_QCOM_FEATURE_METADATA_PROCESSING;
-            break;
-
-        case 2:
-            //Setting feature for Quadra CFA
-            //pp_config.feature_mask |= CAM_QCOM_FEATURE_QUADRA_CFA;
             break;
 
     }
+    LOGH("pproc feature mask set = %x pass count = %d",
+             pp_config.feature_mask, curCount);
 
-    LOGH("pproc feature mask set = %llx pass count = %d",
-        pp_config.feature_mask, curIndex);
     return rc;
 }
 
@@ -7796,16 +6875,14 @@ int32_t QCamera2HardwareInterface::getPPConfig(cam_pp_feature_config_t &pp_confi
  *
  * PARAMETERS :
  *   @pInputChannel : ptr to input channel whose frames will be post-processed
- *   @cur_channel_index : Current channel index in multipass
  *
  * RETURN     : Ptr to the newly created channel obj. NULL if failed.
  *==========================================================================*/
 QCameraReprocessChannel *QCamera2HardwareInterface::addReprocChannel(
-        QCameraChannel *pInputChannel, int8_t cur_channel_index)
+                                                      QCameraChannel *pInputChannel)
 {
     int32_t rc = NO_ERROR;
     QCameraReprocessChannel *pChannel = NULL;
-    uint32_t burst_cnt = mParameters.getNumOfSnapshots();
 
     if (pInputChannel == NULL) {
         LOGE("input channel obj is NULL");
@@ -7837,8 +6914,7 @@ QCameraReprocessChannel *QCamera2HardwareInterface::addReprocChannel(
     cam_pp_feature_config_t pp_config;
     memset(&pp_config, 0, sizeof(cam_pp_feature_config_t));
 
-    rc = getPPConfig(pp_config, cur_channel_index,
-            ((mParameters.getReprocCount() > 1) ? TRUE : FALSE));
+    rc = getPPConfig(pp_config, mParameters.getCurPPCount());
     if (rc != NO_ERROR){
         LOGE("Error while creating PP config");
         delete pChannel;
@@ -7848,7 +6924,7 @@ QCameraReprocessChannel *QCamera2HardwareInterface::addReprocChannel(
     uint8_t minStreamBufNum = getBufNumRequired(CAM_STREAM_TYPE_OFFLINE_PROC);
 
     //WNR and HDR happen inline. No extra buffers needed.
-    cam_feature_mask_t temp_feature_mask = pp_config.feature_mask;
+    uint32_t temp_feature_mask = pp_config.feature_mask;
     temp_feature_mask &= ~CAM_QCOM_FEATURE_HDR;
     if (temp_feature_mask && mParameters.isHDREnabled()) {
         minStreamBufNum = (uint8_t)(1 + mParameters.getNumOfExtraHDRInBufsIfNeeded());
@@ -7867,18 +6943,6 @@ QCameraReprocessChannel *QCamera2HardwareInterface::addReprocChannel(
         }
     }
 
-    if (mParameters.getManualCaptureMode() >= CAM_MANUAL_CAPTURE_TYPE_3) {
-        minStreamBufNum += mParameters.getReprocCount() - 1;
-        burst_cnt = mParameters.getReprocCount();
-        if (cur_channel_index == 0) {
-            pChannel->setReprocCount(2);
-        } else {
-            pChannel->setReprocCount(1);
-        }
-    } else {
-        pChannel->setReprocCount(1);
-    }
-
     // Add non inplace image lib buffers only when ppproc is present,
     // becuase pproc is non inplace and input buffers for img lib
     // are output for pproc and this number of extra buffers is required
@@ -7891,17 +6955,14 @@ QCameraReprocessChannel *QCamera2HardwareInterface::addReprocChannel(
     }
 
     //Mask out features that are already processed in snapshot stream.
-    cam_feature_mask_t snapshot_feature_mask = 0;
+    uint32_t snapshot_feature_mask = 0;
     mParameters.getStreamPpMask(CAM_STREAM_TYPE_SNAPSHOT, snapshot_feature_mask);
 
     pp_config.feature_mask &= ~snapshot_feature_mask;
-    LOGH("Snapshot feature mask: 0x%llx, reproc feature mask: 0x%llx",
+    LOGH("Snapshot feature mask: 0x%x, reproc feature mask: 0x%x",
             snapshot_feature_mask, pp_config.feature_mask);
 
     bool offlineReproc = isRegularCapture();
-    if (m_postprocessor.mOfflineDataBufs != NULL) {
-        offlineReproc = TRUE;
-    }
 
     cam_padding_info_t paddingInfo = gCamCapability[mCameraId]->padding_info;
     paddingInfo.offset_info.offset_x = 0;
@@ -7910,7 +6971,7 @@ QCameraReprocessChannel *QCamera2HardwareInterface::addReprocChannel(
                                               pp_config,
                                               pInputChannel,
                                               minStreamBufNum,
-                                              burst_cnt,
+                                              mParameters.getNumOfSnapshots(),
                                               &paddingInfo,
                                               mParameters,
                                               mLongshotEnabled,
@@ -8156,36 +7217,27 @@ int32_t QCamera2HardwareInterface::preparePreview()
                 }
             }
         }
-
-        if (mParameters.getofflineRAW()/* && !mParameters.getQuadraCfa()*/) {
-            addChannel(QCAMERA_CH_TYPE_RAW);
-        }
     } else {
         bool recordingHint = mParameters.getRecordingHintValue();
         if(!isRdiMode() && recordingHint) {
             //stop face detection,longshot,etc if turned ON in Camera mode
-#ifndef VANILLA_HAL
             int32_t arg; //dummy arg
+#ifndef VANILLA_HAL
             if (isLongshotEnabled()) {
                 sendCommand(CAMERA_CMD_LONGSHOT_OFF, arg, arg);
             }
             if (mParameters.isFaceDetectionEnabled()
-                    && (!mParameters.fdModeInVideo())) {
+                    && (!mParameters.isFDInVideoEnabled())) {
                 sendCommand(CAMERA_CMD_STOP_FACE_DETECTION, arg, arg);
             }
             if (mParameters.isHistogramEnabled()) {
                 sendCommand(CAMERA_CMD_HISTOGRAM_OFF, arg, arg);
             }
 #endif
-            //Don't create snapshot channel for liveshot, if low power mode is set.
-            //Use video stream instead.
-            if (!isLowPowerMode()) {
-               rc = addChannel(QCAMERA_CH_TYPE_SNAPSHOT);
-               if (rc != NO_ERROR) {
-                   return rc;
-               }
+            rc = addChannel(QCAMERA_CH_TYPE_SNAPSHOT);
+            if (rc != NO_ERROR) {
+               return rc;
             }
-
             rc = addChannel(QCAMERA_CH_TYPE_VIDEO);
             if (rc != NO_ERROR) {
                 delChannel(QCAMERA_CH_TYPE_SNAPSHOT);
@@ -8225,7 +7277,7 @@ int32_t QCamera2HardwareInterface::preparePreview()
         }
     }
 
-    LOGI("X rc = %d", rc);
+    LOGI("E rc = %d", rc);
     return rc;
 }
 
@@ -8245,7 +7297,6 @@ void QCamera2HardwareInterface::unpreparePreview()
     delChannel(QCAMERA_CH_TYPE_VIDEO);
     delChannel(QCAMERA_CH_TYPE_SNAPSHOT);
     delChannel(QCAMERA_CH_TYPE_CALLBACK);
-    delChannel(QCAMERA_CH_TYPE_RAW);
 }
 
 /*===========================================================================
@@ -8300,7 +7351,7 @@ QCameraChannel *QCamera2HardwareInterface::getChannelByHandle(uint32_t channelHa
  * DESCRIPTION: decides if needPreviewFDCallback
  *
  * PARAMETERS :
- *   @num_faces : number of faces
+ *   @fd_data : number of faces
  *
  * RETURN     : bool type of status
  *              true  -- success
@@ -8321,24 +7372,23 @@ bool QCamera2HardwareInterface::needPreviewFDCallback(uint8_t num_faces)
  * DESCRIPTION: process face detection reuslt
  *
  * PARAMETERS :
- *   @faces_data : ptr to face processing result struct
+ *   @fd_data : ptr to face detection result struct
  *
  * RETURN     : int32_t type of status
  *              NO_ERROR  -- success
  *              none-zero failure code
  *==========================================================================*/
-int32_t QCamera2HardwareInterface::processFaceDetectionResult(cam_faces_data_t *faces_data)
+int32_t QCamera2HardwareInterface::processFaceDetectionResult(cam_face_detection_data_t *fd_data)
 {
     if (!mParameters.isFaceDetectionEnabled()) {
         LOGH("FaceDetection not enabled, no ops here");
         return NO_ERROR;
     }
 
-    qcamera_face_detect_type_t fd_type = faces_data->detection_data.fd_type;
-    cam_face_detection_data_t *detect_data = &(faces_data->detection_data);
+    qcamera_face_detect_type_t fd_type = fd_data->fd_type;
     if ((NULL == mDataCb) ||
         (fd_type == QCAMERA_FD_PREVIEW && !msgTypeEnabled(CAMERA_MSG_PREVIEW_METADATA)) ||
-        (!needPreviewFDCallback(detect_data->num_faces_detected))
+        (!needPreviewFDCallback(fd_data->num_faces_detected))
 #ifndef VANILLA_HAL
         || (fd_type == QCAMERA_FD_SNAPSHOT && !msgTypeEnabled(CAMERA_MSG_META_DATA))
 #endif
@@ -8347,7 +7397,7 @@ int32_t QCamera2HardwareInterface::processFaceDetectionResult(cam_faces_data_t *
         return NO_ERROR;
     }
 
-    if ((fd_type == QCAMERA_FD_PREVIEW) && (detect_data->update_flag == FALSE)) {
+    if ((fd_type == QCAMERA_FD_PREVIEW) && (fd_data->update_flag == FALSE)) {
         // Don't send callback to app if this is skipped by fd at backend
         return NO_ERROR;
     }
@@ -8372,9 +7422,9 @@ int32_t QCamera2HardwareInterface::processFaceDetectionResult(cam_faces_data_t *
 #ifndef VANILLA_HAL
         // fd for snapshot frames
         //check if face is detected in this frame
-        if(detect_data->num_faces_detected > 0){
+        if(fd_data->num_faces_detected > 0){
             data_len = sizeof(camera_frame_metadata_t) +
-                    sizeof(camera_face_t) * detect_data->num_faces_detected;
+                         sizeof(camera_face_t) * fd_data->num_faces_detected;
         }else{
             //no face
             data_len = 0;
@@ -8399,7 +7449,7 @@ int32_t QCamera2HardwareInterface::processFaceDetectionResult(cam_faces_data_t *
     unsigned char *faceData = NULL;
     if(fd_type == QCAMERA_FD_PREVIEW){
         faceData = pFaceResult;
-        mNumPreviewFaces = detect_data->num_faces_detected;
+        mNumPreviewFaces = fd_data->num_faces_detected;
     }else if(fd_type == QCAMERA_FD_SNAPSHOT){
 #ifndef VANILLA_HAL
         //need fill meta type and meta data len first
@@ -8431,98 +7481,71 @@ int32_t QCamera2HardwareInterface::processFaceDetectionResult(cam_faces_data_t *
     camera_frame_metadata_t *roiData = (camera_frame_metadata_t * ) faceData;
     camera_face_t *faces = (camera_face_t *) ( faceData + sizeof(camera_frame_metadata_t) );
 
-    roiData->number_of_faces = detect_data->num_faces_detected;
+    roiData->number_of_faces = fd_data->num_faces_detected;
     roiData->faces = faces;
     if (roiData->number_of_faces > 0) {
         for (int i = 0; i < roiData->number_of_faces; i++) {
-            faces[i].id = detect_data->faces[i].face_id;
-            faces[i].score = detect_data->faces[i].score;
+            faces[i].id = fd_data->faces[i].face_id;
+            faces[i].score = fd_data->faces[i].score;
 
             // left
-            faces[i].rect[0] = MAP_TO_DRIVER_COORDINATE(
-                    detect_data->faces[i].face_boundary.left,
-                    display_dim.width, 2000, -1000);
+            faces[i].rect[0] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].face_boundary.left, display_dim.width, 2000, -1000);
 
             // top
-            faces[i].rect[1] = MAP_TO_DRIVER_COORDINATE(
-                    detect_data->faces[i].face_boundary.top,
-                    display_dim.height, 2000, -1000);
+            faces[i].rect[1] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].face_boundary.top, display_dim.height, 2000, -1000);
 
             // right
             faces[i].rect[2] = faces[i].rect[0] +
-                    MAP_TO_DRIVER_COORDINATE(
-                    detect_data->faces[i].face_boundary.width,
-                    display_dim.width, 2000, 0);
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].face_boundary.width, display_dim.width, 2000, 0);
 
              // bottom
             faces[i].rect[3] = faces[i].rect[1] +
-                    MAP_TO_DRIVER_COORDINATE(
-                    detect_data->faces[i].face_boundary.height,
-                    display_dim.height, 2000, 0);
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].face_boundary.height, display_dim.height, 2000, 0);
 
-            if (faces_data->landmark_valid) {
-                // Center of left eye
-                faces[i].left_eye[0] = MAP_TO_DRIVER_COORDINATE(
-                        faces_data->landmark_data.face_landmarks[i].left_eye_center.x,
-                        display_dim.width, 2000, -1000);
-                faces[i].left_eye[1] = MAP_TO_DRIVER_COORDINATE(
-                        faces_data->landmark_data.face_landmarks[i].left_eye_center.y,
-                        display_dim.height, 2000, -1000);
+            // Center of left eye
+            faces[i].left_eye[0] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].left_eye_center.x, display_dim.width, 2000, -1000);
 
-                // Center of right eye
-                faces[i].right_eye[0] = MAP_TO_DRIVER_COORDINATE(
-                        faces_data->landmark_data.face_landmarks[i].right_eye_center.x,
-                        display_dim.width, 2000, -1000);
-                faces[i].right_eye[1] = MAP_TO_DRIVER_COORDINATE(
-                        faces_data->landmark_data.face_landmarks[i].right_eye_center.y,
-                        display_dim.height, 2000, -1000);
+            faces[i].left_eye[1] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].left_eye_center.y, display_dim.height, 2000, -1000);
 
-                // Center of mouth
-                faces[i].mouth[0] = MAP_TO_DRIVER_COORDINATE(
-                        faces_data->landmark_data.face_landmarks[i].mouth_center.x,
-                        display_dim.width, 2000, -1000);
-                faces[i].mouth[1] = MAP_TO_DRIVER_COORDINATE(
-                        faces_data->landmark_data.face_landmarks[i].mouth_center.y,
-                        display_dim.height, 2000, -1000);
-            } else {
-                // return -2000 if invalid
-                faces[i].left_eye[0] = -2000;
-                faces[i].left_eye[1] = -2000;
+            // Center of right eye
+            faces[i].right_eye[0] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].right_eye_center.x, display_dim.width, 2000, -1000);
 
-                faces[i].right_eye[0] = -2000;
-                faces[i].right_eye[1] = -2000;
+            faces[i].right_eye[1] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].right_eye_center.y, display_dim.height, 2000, -1000);
 
-                faces[i].mouth[0] = -2000;
-                faces[i].mouth[1] = -2000;
-            }
+            // Center of mouth
+            faces[i].mouth[0] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].mouth_center.x, display_dim.width, 2000, -1000);
+
+            faces[i].mouth[1] =
+                MAP_TO_DRIVER_COORDINATE(fd_data->faces[i].mouth_center.y, display_dim.height, 2000, -1000);
 
 #ifndef VANILLA_HAL
 #ifdef TARGET_TS_MAKEUP
-            mFaceRect.left = detect_data->faces[i].face_boundary.left;
-            mFaceRect.top = detect_data->faces[i].face_boundary.top;
-            mFaceRect.right = detect_data->faces[i].face_boundary.width+mFaceRect.left;
-            mFaceRect.bottom = detect_data->faces[i].face_boundary.height+mFaceRect.top;
+            mFaceRect.left = fd_data->faces[i].face_boundary.left;
+            mFaceRect.top = fd_data->faces[i].face_boundary.top;
+            mFaceRect.right = fd_data->faces[i].face_boundary.width+mFaceRect.left;
+            mFaceRect.bottom = fd_data->faces[i].face_boundary.height+mFaceRect.top;
 #endif
-            if (faces_data->smile_valid) {
-                faces[i].smile_degree = faces_data->smile_data.smile[i].smile_degree;
-                faces[i].smile_score = faces_data->smile_data.smile[i].smile_confidence;
-            }
-            if (faces_data->blink_valid) {
-                faces[i].blink_detected = faces_data->blink_data.blink[i].blink_detected;
-                faces[i].leye_blink = faces_data->blink_data.blink[i].left_blink;
-                faces[i].reye_blink = faces_data->blink_data.blink[i].right_blink;
-            }
-            if (faces_data->recog_valid) {
-                faces[i].face_recognised = faces_data->recog_data.face_rec[i].face_recognised;
-            }
-            if (faces_data->gaze_valid) {
-                faces[i].gaze_angle = faces_data->gaze_data.gaze[i].gaze_angle;
-                faces[i].updown_dir = faces_data->gaze_data.gaze[i].updown_dir;
-                faces[i].leftright_dir = faces_data->gaze_data.gaze[i].leftright_dir;
-                faces[i].roll_dir = faces_data->gaze_data.gaze[i].roll_dir;
-                faces[i].left_right_gaze = faces_data->gaze_data.gaze[i].left_right_gaze;
-                faces[i].top_bottom_gaze = faces_data->gaze_data.gaze[i].top_bottom_gaze;
-            }
+            faces[i].smile_degree = fd_data->faces[i].smile_degree;
+            faces[i].smile_score = fd_data->faces[i].smile_confidence;
+            faces[i].blink_detected = fd_data->faces[i].blink_detected;
+            faces[i].face_recognised = fd_data->faces[i].face_recognised;
+            faces[i].gaze_angle = fd_data->faces[i].gaze_angle;
+
+            faces[i].updown_dir = fd_data->faces[i].updown_dir;
+            faces[i].leftright_dir = fd_data->faces[i].leftright_dir;
+            faces[i].roll_dir = fd_data->faces[i].roll_dir;
+
+            faces[i].leye_blink = fd_data->faces[i].left_blink;
+            faces[i].reye_blink = fd_data->faces[i].right_blink;
+            faces[i].left_right_gaze = fd_data->faces[i].left_right_gaze;
+            faces[i].top_bottom_gaze = fd_data->faces[i].top_bottom_gaze;
 #endif
 
         }
@@ -8616,8 +7639,7 @@ void QCamera2HardwareInterface::returnStreamBuffer(void *data,
  *              NO_ERROR  -- success
  *              none-zero failure code
  *==========================================================================*/
-int32_t QCamera2HardwareInterface::processHistogramStats(
-        __unused cam_hist_stats_t &stats_data)
+int32_t QCamera2HardwareInterface::processHistogramStats(cam_hist_stats_t &stats_data)
 {
 #ifndef VANILLA_HAL
     if (!mParameters.isHistogramEnabled()) {
@@ -8671,9 +7693,9 @@ int32_t QCamera2HardwareInterface::processHistogramStats(
  *
  * DESCRIPTION: Calculates the target fps range depending on
  *              the thermal level.
- *              Note that this function can be called from QCameraParametersIntf
+ *              Note that this function can be called from QCameraParameters
  *              while mutex is held. So it should not call back into
- *              QCameraParametersIntf causing deadlock.
+ *              QCameraParameters causing deadlock.
  *
  * PARAMETERS :
  *   @level      : received thermal level
@@ -8913,7 +7935,6 @@ int QCamera2HardwareInterface::updateParameters(const char *parms, bool &needRes
 
     String8 str = String8(parms);
     rc =  mParameters.updateParameters(str, needRestart);
-    setNeedRestart(needRestart);
 
     // update stream based parameter settings
     for (int i = 0; i < QCAMERA_CH_TYPE_MAX; i++) {
@@ -9045,9 +8066,9 @@ bool QCamera2HardwareInterface::needReprocess()
         return false;
     }
 
-    //Disable reprocess for 4K liveshot case but enable if lowpower mode
-    if (mParameters.is4k2kVideoResolution() && mParameters.getRecordingHintValue()
-            && !isLowPowerMode()) {
+    //Disable reprocess for 4K liveshot case
+    if (mParameters.is4k2kVideoResolution()&& mParameters.getRecordingHintValue()) {
+        //Disable reprocess for 4K liveshot case
         return false;
     }
 
@@ -9057,7 +8078,7 @@ bool QCamera2HardwareInterface::needReprocess()
 
     //Decide whether to do reprocess or not based on
     //ppconfig obtained in the first pass.
-    getPPConfig(pp_config);
+    getPPConfig(pp_config, 1);
 
     if (pp_config.feature_mask > 0) {
         needReprocess = true;
@@ -9086,9 +8107,7 @@ bool QCamera2HardwareInterface::needRotationReprocess()
         return false;
     }
 
-    //Disable reprocess for 4K liveshot case
-    if (mParameters.is4k2kVideoResolution() && mParameters.getRecordingHintValue()
-            && !isLowPowerMode()) {
+    if (mParameters.is4k2kVideoResolution()&& mParameters.getRecordingHintValue()) {
         //Disable reprocess for 4K liveshot case
         return false;
     }
@@ -9196,8 +8215,6 @@ QCameraExif *QCamera2HardwareInterface::getExifData()
 
     char gpsProcessingMethod[EXIF_ASCII_PREFIX_SIZE + GPS_PROCESSING_METHOD_SIZE];
     uint32_t count = 0;
-
-    /*gps data might not be available */
     rc = mParameters.getExifGpsProcessingMethod(gpsProcessingMethod, count);
     if(rc == NO_ERROR) {
         exif->addEntry(EXIFTAGID_GPS_PROCESSINGMETHOD,
@@ -9255,7 +8272,7 @@ QCameraExif *QCamera2HardwareInterface::getExifData()
                        1,
                        (void *)&altRef);
     } else {
-        LOGW("getExifAltitude failed");
+         LOGW("getExifAltitude failed");
     }
 
     char gpsDateStamp[20];
@@ -9395,105 +8412,16 @@ bool QCamera2HardwareInterface::isCaptureShutterEnabled()
  * DESCRIPTION: returns whether preview frame need to be displayed
  *
  * PARAMETERS :
- *   @frameID : frameID of frame to be processed
  *
  * RETURN     : int32_t type of status
  *              NO_ERROR  -- success
  *              none-zero failure code
  *==========================================================================*/
-bool QCamera2HardwareInterface::needProcessPreviewFrame(uint32_t frameID)
-{
-    return (((m_stateMachine.isPreviewRunning()) &&
-            (!isDisplayFrameToSkip(frameID)) &&
-            (!mParameters.isInstantAECEnabled())) ||
-            (isPreviewRestartEnabled()));
-}
-
-/*===========================================================================
- * FUNCTION   : needSendPreviewCallback
- *
- * DESCRIPTION: returns whether preview frame need to callback to APP
- *
- * PARAMETERS :
- *
- * RETURN     : true - need preview frame callbck
- *              false - not send preview frame callback
- *==========================================================================*/
-bool QCamera2HardwareInterface::needSendPreviewCallback()
+bool QCamera2HardwareInterface::needProcessPreviewFrame()
 {
     return m_stateMachine.isPreviewRunning()
-            && (mDataCb != NULL)
-            && (msgTypeEnabledWithLock(CAMERA_MSG_PREVIEW_FRAME) > 0)
-            && m_stateMachine.isPreviewCallbackNeeded();
+            && m_stateMachine.isDisplayFrameNeeded();
 };
-
-/*===========================================================================
- * FUNCTION   : setDisplaySkip
- *
- * DESCRIPTION: set range of frames to skip for preview
- *
- * PARAMETERS :
- *   @enabled : TRUE to start skipping frame to display
-                FALSE to stop skipping frame to display
- *   @skipCnt : Number of frame to skip. 0 by default
- *
- * RETURN     : None
- *==========================================================================*/
-void QCamera2HardwareInterface::setDisplaySkip(bool enabled, uint8_t skipCnt)
-{
-    pthread_mutex_lock(&mGrallocLock);
-    if (enabled) {
-        setDisplayFrameSkip();
-        setDisplayFrameSkip(mLastPreviewFrameID + skipCnt + 1);
-    } else {
-        setDisplayFrameSkip(mFrameSkipStart, (mLastPreviewFrameID + skipCnt + 1));
-    }
-    pthread_mutex_unlock(&mGrallocLock);
-}
-
-/*===========================================================================
- * FUNCTION   : setDisplayFrameSkip
- *
- * DESCRIPTION: set range of frames to skip for preview
- *
- * PARAMETERS :
- *   @start   : frameId to start skip
- *   @end     : frameId to stop skip
- *
- * RETURN     : None
- *==========================================================================*/
-void QCamera2HardwareInterface::setDisplayFrameSkip(uint32_t start,
-        uint32_t end)
-{
-    if (start == 0) {
-        mFrameSkipStart = 0;
-        mFrameSkipEnd = 0;
-        return;
-    }
-    if ((mFrameSkipStart == 0) || (mFrameSkipStart > start)) {
-        mFrameSkipStart = start;
-    }
-    if ((end == 0) || (end > mFrameSkipEnd)) {
-        mFrameSkipEnd = end;
-    }
-}
-
-/*===========================================================================
- * FUNCTION   : isDisplayFrameToSkip
- *
- * DESCRIPTION: function to determin if input frame falls under skip range
- *
- * PARAMETERS :
- *   @frameId : frameId to verify
- *
- * RETURN     : true : need to skip
- *              false: no need to skip
- *==========================================================================*/
-bool QCamera2HardwareInterface::isDisplayFrameToSkip(uint32_t frameId)
-{
-    return ((mFrameSkipStart != 0) && (frameId >= mFrameSkipStart) &&
-            (frameId <= mFrameSkipEnd || mFrameSkipEnd == 0)) ? TRUE : FALSE;
-}
 
 /*===========================================================================
  * FUNCTION   : prepareHardwareForSnapshot
@@ -9690,13 +8618,6 @@ void *QCamera2HardwareInterface::deferredWorkRoutine(void *obj)
                         QCameraChannel * pChannel = dw->args.pprocArgs;
                         assert(pChannel);
 
-                        int32_t ret = pme->getDefJobStatus(pme->mReprocJob);
-                        if (ret != NO_ERROR) {
-                            job_status = ret;
-                            LOGE("Jpeg create failed");
-                            break;
-                        }
-
                         if (pme->m_postprocessor.createJpegSession(pChannel)
                             != NO_ERROR) {
                             LOGE("cannot create JPEG session");
@@ -9722,7 +8643,9 @@ void *QCamera2HardwareInterface::deferredWorkRoutine(void *obj)
                         cam_padding_info_t& cam_capability_padding_info =
                                 capability->padding_info;
 
-                        if(!pme->mJpegClientHandle) {
+                        if(!pme->mJpegClientHandle &&
+                                (pme->getRelatedCamSyncInfo()->mode
+                                    == CAM_MODE_PRIMARY)) {
                             rc = pme->initJpegHandle();
                             if (rc != NO_ERROR) {
                                 LOGE("Error!! creating JPEG handle failed");
@@ -9828,7 +8751,7 @@ void *QCamera2HardwareInterface::deferredWorkRoutine(void *obj)
                         // Now PostProc need calibration data as initialization
                         // time for jpeg_open and calibration data is a
                         // get param for now, so params needs to be initialized
-                        // before postproc init
+                        // before postproc init.
                         rc = pme->mParameters.init(cap,
                                 pme->mCameraHandle,
                                 pme);
@@ -9840,31 +8763,22 @@ void *QCamera2HardwareInterface::deferredWorkRoutine(void *obj)
                             break;
                         }
 
-                        // Get related cam calibration only in
-                        // dual camera mode
-                        if (pme->getRelatedCamSyncInfo()->sync_control ==
-                                CAM_SYNC_RELATED_SENSORS_ON) {
-                            rc = pme->mParameters.getRelatedCamCalibration(
-                                &(pme->mJpegMetadata.otp_calibration_data));
-                            LOGD("Dumping Calibration Data Version Id %f rc %d",
-                                    pme->mJpegMetadata.otp_calibration_data.calibration_format_version,
-                                    rc);
-                            if (rc != 0) {
-                                job_status = UNKNOWN_ERROR;
-                                LOGE("getRelatedCamCalibration failed");
-                                pme->sendEvtNotify(CAMERA_MSG_ERROR,
-                                        CAMERA_ERROR_UNKNOWN, 0);
-                                break;
-                            }
-                            pme->m_bRelCamCalibValid = true;
+                        rc = pme->mParameters.getRelatedCamCalibration(
+                            &pme->mRelCamCalibData);
+                        LOGD("Dumping Calibration Data Version Id %f rc %d",
+                                pme->mRelCamCalibData.calibration_format_version,
+                                rc);
+                        if (rc != 0) {
+                            job_status = UNKNOWN_ERROR;
+                            LOGE("getRelatedCamCalibration failed");
+                            pme->sendEvtNotify(CAMERA_MSG_ERROR,
+                                    CAMERA_ERROR_UNKNOWN, 0);
+                            break;
                         }
-
-                        pme->mJpegMetadata.sensor_mount_angle =
-                            cap->sensor_mount_angle;
-                        pme->mJpegMetadata.default_sensor_flip = FLIP_NONE;
 
                         pme->mParameters.setMinPpMask(
                             cap->qcom_supported_feature_mask);
+
                         pme->mExifParams.debug_params =
                                 (mm_jpeg_debug_exif_params_t *)
                                 malloc(sizeof(mm_jpeg_debug_exif_params_t));
@@ -9971,7 +8885,7 @@ int32_t QCamera2HardwareInterface::initJpegHandle() {
         if (getRelatedCamSyncInfo()->sync_control == CAM_SYNC_RELATED_SENSORS_ON) {
             if (m_bRelCamCalibValid) {
                 mJpegClientHandle = jpeg_open(&mJpegHandle, &mJpegMpoHandle,
-                        max_size, &mJpegMetadata);
+                        max_size, &mRelCamCalibData);
             } else {
                 mJpegClientHandle =  jpeg_open(&mJpegHandle, &mJpegMpoHandle,
                         max_size, NULL);
@@ -10253,20 +9167,15 @@ bool QCamera2HardwareInterface::needDeferred(cam_stream_type_t stream_type)
         return FALSE;
     }
 
-    if ((stream_type == CAM_STREAM_TYPE_RAW)
-            && (mParameters.getofflineRAW())) {
-        return FALSE;
-    }
-
-    if ((stream_type == CAM_STREAM_TYPE_SNAPSHOT)
-            && (!mParameters.getRecordingHintValue())){
-        return TRUE;
-    }
-
     if ((stream_type == CAM_STREAM_TYPE_PREVIEW)
             || (stream_type == CAM_STREAM_TYPE_METADATA)
             || (stream_type == CAM_STREAM_TYPE_RAW)
             || (stream_type == CAM_STREAM_TYPE_POSTVIEW)) {
+        return TRUE;
+    }
+
+    if ((stream_type == CAM_STREAM_TYPE_SNAPSHOT)
+            && (!mParameters.getRecordingHintValue())){
         return TRUE;
     }
 
@@ -10294,7 +9203,7 @@ bool QCamera2HardwareInterface::isRegularCapture()
         !isLongshotEnabled() &&
         !mParameters.isHDREnabled() &&
         !mParameters.getRecordingHintValue() &&
-        !isZSLMode() && (!mParameters.getofflineRAW()/*|| mParameters.getQuadraCfa()*/)) {
+        !isZSLMode() && !mParameters.getofflineRAW()) {
             ret = true;
     }
     return ret;
@@ -10334,97 +9243,6 @@ void QCamera2HardwareInterface::getLogLevel()
 cam_sensor_t QCamera2HardwareInterface::getSensorType()
 {
     return gCamCapability[mCameraId]->sensor_type.sens_type;
-}
-
-/*===========================================================================
- * FUNCTION   : startRAWChannel
- *
- * DESCRIPTION: start RAW Channel
- *
- * PARAMETERS :
- *   @pChannel  : Src channel to link this RAW channel.
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCamera2HardwareInterface::startRAWChannel(QCameraChannel *pMetaChannel)
-{
-    int32_t rc = NO_ERROR;
-    QCameraChannel *pChannel = m_channels[QCAMERA_CH_TYPE_RAW];
-    if ((NULL != pChannel) && (mParameters.getofflineRAW())) {
-        // Find and try to link a metadata stream from preview channel
-        QCameraStream *pMetaStream = NULL;
-
-        if (pMetaChannel != NULL) {
-            uint32_t streamNum = pMetaChannel->getNumOfStreams();
-            QCameraStream *pStream = NULL;
-            for (uint32_t i = 0 ; i < streamNum ; i++ ) {
-                pStream = pMetaChannel->getStreamByIndex(i);
-                if ((NULL != pStream) &&
-                        (CAM_STREAM_TYPE_METADATA == pStream->getMyType())) {
-                    pMetaStream = pStream;
-                    break;
-                }
-            }
-
-            if (NULL != pMetaStream) {
-                rc = pChannel->linkStream(pMetaChannel, pMetaStream);
-                if (NO_ERROR != rc) {
-                    LOGE("Metadata stream link failed %d", rc);
-                }
-            }
-        }
-        rc = pChannel->start();
-    }
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : startRecording
- *
- * DESCRIPTION: start recording impl
- *
- * PARAMETERS : none
- *
- * RETURN     : int32_t type of status
- *              NO_ERROR  -- success
- *              none-zero failure code
- *==========================================================================*/
-int32_t QCamera2HardwareInterface::stopRAWChannel()
-{
-    int32_t rc = NO_ERROR;
-    rc = stopChannel(QCAMERA_CH_TYPE_RAW);
-    return rc;
-}
-
-/*===========================================================================
- * FUNCTION   : isLowPowerMode
- *
- * DESCRIPTION: Returns TRUE if low power mode settings are to be applied for video recording
- *
- * PARAMETERS :
- *   None
- *
- * RETURN     : TRUE/FALSE
- *
- *==========================================================================*/
-bool QCamera2HardwareInterface::isLowPowerMode()
-{
-    cam_dimension_t dim;
-    mParameters.getStreamDimension(CAM_STREAM_TYPE_VIDEO, dim);
-
-    char prop[PROPERTY_VALUE_MAX];
-    property_get("camera.lowpower.record.enable", prop, "0");
-    int enable = atoi(prop);
-
-    //Enable low power mode if :
-    //1. Video resolution is 2k (2048x1080) or above and
-    //2. camera.lowpower.record.enable is set
-
-    bool isLowpower = mParameters.getRecordingHintValue() && enable
-            && ((dim.width * dim.height) >= (2048 * 1080));
-    return isLowpower;
 }
 
 }; // namespace qcamera

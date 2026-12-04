@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015, The Linux Foundation. All rights reserved.
  * Not a Contribution.
  *
  * Copyright (C) 2012 The Android Open Source Project
@@ -20,7 +20,6 @@
 #ifndef __QCAMERATRACE_H__
 #define __QCAMERATRACE_H__
 
-#include <pthread.h>
 #include <utils/Trace.h>
 
 #ifdef QCAMERA_REDEFINE_LOG

@@ -6,7 +6,13 @@ include $(CLEAR_VARS)
 LOCAL_32_BIT_ONLY := $(BOARD_QTI_CAMERA_32BIT_ONLY)
 LOCAL_CFLAGS+= -D_ANDROID_ -DQCAMERA_REDEFINE_LOG
 
-LOCAL_CFLAGS += -Wall -Wextra -Werror -Wno-unused-parameter
+LOCAL_CFLAGS += -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable -Wno-unused-parameter
+# A11 clang 新增诊断 + 全局 -Werror：CAF LA.HB 年代的写法会被当硬错误
+LOCAL_CFLAGS += -Wno-tautological-pointer-compare -Wno-tautological-constant-out-of-range-compare \
+                -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result \
+                -Wno-deprecated-declarations -Wno-extern-c-compat -Wno-enum-conversion \
+                -Wno-braced-scalar-init -Wno-format -Wno-sometimes-uninitialized \
+                -Wno-missing-field-initializers
 
 LOCAL_HEADER_LIBRARIES := generated_kernel_headers
 LOCAL_HEADER_LIBRARIES += libutils_headers

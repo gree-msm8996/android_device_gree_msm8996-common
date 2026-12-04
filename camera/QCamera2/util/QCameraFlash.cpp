@@ -1,4 +1,4 @@
-/* Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2015, The Linux Foundataion. All rights reserved.
 *
 * Redistribution and use in source and binary forms, with or without
 * modification, are permitted provided that the following conditions are
@@ -27,102 +27,21 @@
 *
 */
 
-#define LOG_TAG "QCameraFlash"
-
-// System dependencies
 #include <stdio.h>
 #include <fcntl.h>
-#include <unistd.h>
-#include <mutex>
-#include <thread>
+#include <linux/media.h>
+#include <media/msmb_camera.h>
 #include <media/msm_cam_sensor.h>
+#include <utils/Log.h>
 
-// Camera dependencies
 #include "HAL3/QCamera3HWI.h"
 #include "QCameraFlash.h"
 
-extern "C" {
-#include "mm_camera_dbg.h"
-}
-
 #define STRING_LENGTH_OF_64_BIT_NUMBER 21
 
-/* The strobe brightness node of the PMIC flash LED. It carries much more
- * current than the torch nodes above, which is what a still-capture strobe
- * wants; fall back to the torch node if the flash classdev is not writable. */
-#define STROBE_PATH_CANDIDATES {\
-    "/sys/class/leds/led:flash_0/brightness",\
-    "/sys/devices/soc/soc:qcom,camera-flash/led:flash_0/brightness",\
-    "/sys/class/leds/led:torch_0/brightness",\
-    "/sys/class/leds/torch-light0/brightness" }
-
-static std::mutex gStrobeMutex;
-
-#ifdef DEVICE_X2
-#define FLASH_PATH_FIRST "/sys/devices/soc/soc:qcom,camera-flash/flashled1"
-#define FLASH_PATH_SECOND "/sys/devices/soc/soc:qcom,camera-flash/flashled2"
-#else
-/* The LED classdev that backs the PMIC flash module is not named consistently
- * across msm8996 boards. Kernels built from the Qualcomm reference config
- * register "torch-lightN" with mode 0644 root:root, which a HAL running as
- * cameraserver cannot open for writing at all. The qpnp-flash driver used on
- * this board additionally registers "led:torch_N" with mode 0666, and that is
- * the node the flash LED actually listens on. Probe the candidates in order
- * and keep the first one that is both present and writable, instead of
- * hardcoding a single name. */
-#define FLASH_PATH_FIRST_CANDIDATES {\
-    "/sys/class/leds/led:torch_0/brightness",\
-    "/sys/class/leds/torch-light0/brightness" }
-#define FLASH_PATH_SECOND_CANDIDATES {\
-    "/sys/class/leds/led:torch_1/brightness",\
-    "/sys/class/leds/torch-light1/brightness" }
-#endif
-
-volatile uint32_t gCamHal3LogLevel = 4;
+volatile uint32_t gCamHal3LogLevel = 1;
 
 namespace qcamera {
-
-#ifndef DEVICE_X2
-/*===========================================================================
- * FUNCTION   : openFlashNode
- *
- * DESCRIPTION: Open the brightness node of one of the two flash LEDs. The
- *              classdev name differs between kernels, so every candidate is
- *              probed in turn and the first writable one is used.
- *
- * PARAMETERS :
- *   @ledIndex : 0 for the first LED, 1 for the second one.
- *
- * RETURN     :
- *   >= 0      : file descriptor of the flash node
- *   -1        : no writable node found
- *==========================================================================*/
-static int openFlashNode(int ledIndex)
-{
-    static const char *firstPaths[]  = FLASH_PATH_FIRST_CANDIDATES;
-    static const char *secondPaths[] = FLASH_PATH_SECOND_CANDIDATES;
-    const char *const *paths = (ledIndex == 0) ? firstPaths : secondPaths;
-    size_t numPaths = (ledIndex == 0) ?
-            (sizeof(firstPaths) / sizeof(firstPaths[0])) :
-            (sizeof(secondPaths) / sizeof(secondPaths[0]));
-
-    for (size_t i = 0; i < numPaths; i++) {
-        if (access(paths[i], R_OK | W_OK) != 0) {
-            LOGD("flash node '%s' is not writable, trying next", paths[i]);
-            continue;
-        }
-        int fd = open(paths[i], O_RDWR);
-        if (fd >= 0) {
-            LOGD("flash node '%s' opened for led %d", paths[i], ledIndex);
-            return fd;
-        }
-        LOGE("Unable to open node '%s'", paths[i]);
-    }
-
-    LOGE("No writable flash node found for led %d", ledIndex);
-    return -1;
-}
-#endif
 
 /*===========================================================================
  * FUNCTION   : getInstance
@@ -153,9 +72,7 @@ QCameraFlash::QCameraFlash() : m_callbacks(NULL)
     memset(&m_flashOn, 0, sizeof(m_flashOn));
     memset(&m_cameraOpen, 0, sizeof(m_cameraOpen));
     for (int pos = 0; pos < MM_CAMERA_MAX_NUM_SENSORS; pos++) {
-        m_flashFds[pos].first = -1;
-        m_flashFds[pos].second = -1;
-        m_strobeFd[pos] = -1;
+        m_flashFds[pos] = -1;
     }
 }
 
@@ -171,18 +88,12 @@ QCameraFlash::QCameraFlash() : m_callbacks(NULL)
 QCameraFlash::~QCameraFlash()
 {
     for (int pos = 0; pos < MM_CAMERA_MAX_NUM_SENSORS; pos++) {
-        if (m_flashFds[pos].first >= 0)
-        {
-            setFlashMode(pos, false, LED_FIRST);
-            close(m_flashFds[pos].first);
-            m_flashFds[pos].first = -1;
-        }
-        if (m_flashFds[pos].second >= 0)
-        {
-            setFlashMode(pos, false, LED_SECOND);
-            close(m_flashFds[pos].second);
-            m_flashFds[pos].second = -1;
-        }
+        if (m_flashFds[pos] >= 0)
+            {
+                setFlashMode(pos, false);
+                close(m_flashFds[pos]);
+                m_flashFds[pos] = -1;
+            }
     }
 }
 
@@ -224,68 +135,63 @@ int32_t QCameraFlash::registerCallbacks(
 int32_t QCameraFlash::initFlash(const int camera_id)
 {
     int32_t retVal = 0;
+    bool hasFlash = false;
+    char flashNode[QCAMERA_MAX_FILEPATH_LENGTH];
+    char flashPath[QCAMERA_MAX_FILEPATH_LENGTH] = "/dev/";
 
     if (camera_id < 0 || camera_id >= MM_CAMERA_MAX_NUM_SENSORS) {
         LOGE("Invalid camera id: %d", camera_id);
         return -EINVAL;
     }
 
-    if (camera_id != 0) {
+    QCamera3HardwareInterface::getFlashInfo(camera_id,
+            hasFlash,
+            flashNode);
+
+    strlcat(flashPath,
+            flashNode,
+            sizeof(flashPath));
+
+    if (!hasFlash) {
         LOGE("No flash available for camera id: %d",
                 camera_id);
-        retVal = -ENOSYS;
+        retVal = -EINVAL;
     } else if (m_cameraOpen[camera_id]) {
         LOGE("Camera in use for camera id: %d",
                 camera_id);
         retVal = -EBUSY;
-    }
-
-    if (retVal < 0) {
-        return retVal;
-    }
-
-    if (m_flashFds[camera_id].first >= 0) {
-        LOGD("First flash led is already inited for camera id: %d",
+    } else if (m_flashFds[camera_id] >= 0) {
+        LOGD("Flash is already inited for camera id: %d",
                 camera_id);
     } else {
-#ifdef DEVICE_X2
-        m_flashFds[camera_id].first = open(FLASH_PATH_FIRST, O_RDWR);
-        if (m_flashFds[camera_id].first < 0) {
-            LOGE("Unable to open node '%s'", FLASH_PATH_FIRST);
-            retVal = -EBUSY;
-        }
-#else
-        m_flashFds[camera_id].first = openFlashNode(0);
-        if (m_flashFds[camera_id].first < 0) {
-            retVal = -EBUSY;
-        }
-#endif
-    }
+        m_flashFds[camera_id] = open(flashPath, O_RDWR | O_NONBLOCK);
 
-    if (m_flashFds[camera_id].second >= 0) {
-        LOGD("Second flash led is already inited for camera id: %d",
-                camera_id);
-    } else {
-#ifdef DEVICE_X2
-        m_flashFds[camera_id].second = open(FLASH_PATH_SECOND, O_RDWR);
-        if (m_flashFds[camera_id].second < 0) {
-            LOGE("Unable to open node '%s'", FLASH_PATH_SECOND);
+        if (m_flashFds[camera_id] < 0) {
+            LOGE("Unable to open node '%s'",
+                    flashPath);
             retVal = -EBUSY;
-        }
-#else
-        m_flashFds[camera_id].second = openFlashNode(1);
-        if (m_flashFds[camera_id].second < 0) {
-            /* A single-LED board must still get a working torch, so only
-             * report failure when neither LED could be opened. */
-            if (m_flashFds[camera_id].first < 0) {
-                retVal = -EBUSY;
+        } else {
+            struct msm_flash_cfg_data_t cfg;
+            struct msm_flash_init_info_t init_info;
+            memset(&cfg, 0, sizeof(struct msm_flash_cfg_data_t));
+            memset(&init_info, 0, sizeof(struct msm_flash_init_info_t));
+            init_info.flash_driver_type = FLASH_DRIVER_DEFAULT;
+            cfg.cfg.flash_init_info = &init_info;
+            cfg.cfg_type = CFG_FLASH_INIT;
+            retVal = ioctl(m_flashFds[camera_id],
+                    VIDIOC_MSM_FLASH_CFG,
+                    &cfg);
+            if (retVal < 0) {
+                LOGE("Unable to init flash for camera id: %d",
+                        camera_id);
+                close(m_flashFds[camera_id]);
+                m_flashFds[camera_id] = -1;
             }
-        }
-#endif
-    }
 
-    /* wait for PMIC to init */
-    usleep(5000);
+            /* wait for PMIC to init */
+            usleep(5000);
+        }
+    }
 
     LOGD("X, retVal = %d", retVal);
     return retVal;
@@ -301,18 +207,16 @@ int32_t QCameraFlash::initFlash(const int camera_id)
  * PARAMETERS :
  *   @camera_id  : Camera id of the flash
  *   @on         : Whether to turn flash on (true) or off (false)
- *   @flashLed   : LED identyfier
  *
  * RETURN     :
  *   0        : success
  *   -EINVAL  : No camera present at camera_id, or it is not inited.
  *   -EALREADY: Flash is already in requested state
  *==========================================================================*/
-int32_t QCameraFlash::setFlashMode(const int camera_id, const bool mode, flashLed led)
+int32_t QCameraFlash::setFlashMode(const int camera_id, const bool mode)
 {
     int32_t retVal = 0;
-    int32_t count = 0;
-    char buffer[16];
+    struct msm_flash_cfg_data_t cfg;
 
     if (camera_id < 0 || camera_id >= MM_CAMERA_MAX_NUM_SENSORS) {
         LOGE("Invalid camera id: %d", camera_id);
@@ -322,138 +226,27 @@ int32_t QCameraFlash::setFlashMode(const int camera_id, const bool mode, flashLe
                 camera_id,
                 mode);
         retVal = -EALREADY;
-    }
+    } else if (m_flashFds[camera_id] < 0) {
+        LOGE("called for uninited flash: %d", camera_id);
+        retVal = -EINVAL;
+    }  else {
+        memset(&cfg, 0, sizeof(struct msm_flash_cfg_data_t));
+        for (int i = 0; i < MAX_LED_TRIGGERS; i++)
+            cfg.flash_current[i] = QCAMERA_TORCH_CURRENT_VALUE;
+        cfg.cfg_type = mode ? CFG_FLASH_LOW: CFG_FLASH_OFF;
 
-    if (retVal < 0) {
-        return retVal;
-    }
-
-#ifndef DEVICE_X2
-    /* initFlash() is only called from the HAL1 factory, which a camera2-only
-     * client never enters, so a HAL3 torch request would find no fd here.
-     * Open the LED classdev on first use instead. */
-    if (m_flashFds[camera_id].first < 0) {
-        m_flashFds[camera_id].first = openFlashNode(0);
-    }
-#endif
-
-    if (led == LED_FIRST || led == LED_DUAL) {
-        if (m_flashFds[camera_id].first < 0) {
-            LOGE("called for uninited first flash: %d", camera_id);
-            retVal = -EINVAL;
-        } else {
-            if (mode) {
-                int bytes = snprintf(buffer, sizeof(buffer), "70");
-                count = write(m_flashFds[camera_id].first, buffer, (size_t)bytes);
-            } else {
-                int bytes = snprintf(buffer, sizeof(buffer), "0");
-                count = write(m_flashFds[camera_id].first, buffer, (size_t)bytes);
-            }
-
-            if (count <= 0) {
-                LOGE("Unable to change first flash mode to %d for camera id: %d",
-                         mode, camera_id);
-            } else {
-                m_flashOn[camera_id] = mode;
-            }
-        }
-    }
-
-    if (led == LED_SECOND || led == LED_DUAL) {
-        if (m_flashFds[camera_id].second < 0) {
-            LOGE("called for uninited second flash: %d", camera_id);
-            retVal = -EINVAL;
-        } else {
-            if (mode) {
-                int bytes = snprintf(buffer, sizeof(buffer), "70");
-                count = write(m_flashFds[camera_id].second, buffer, (size_t)bytes);
-            } else {
-                int bytes = snprintf(buffer, sizeof(buffer), "0");
-                count = write(m_flashFds[camera_id].second, buffer, (size_t)bytes);
-            }
-
-            if (count <= 0) {
-                LOGE("Unable to change second flash led mode to %d for camera id: %d",
-                         mode, camera_id);
-            }
+        retVal = ioctl(m_flashFds[camera_id],
+                        VIDIOC_MSM_FLASH_CFG,
+                        &cfg);
+        if (retVal < 0) {
+            LOGE("Unable to change flash mode to %d for camera id: %d",
+                     mode, camera_id);
+        } else
+        {
+            m_flashOn[camera_id] = mode;
         }
     }
     return retVal;
-}
-
-/*===========================================================================
- * FUNCTION   : fireStrobe
- *
- * DESCRIPTION: Drive the still-capture strobe through the LED classdev
- *              directly. On this board the 2.11 daemon never reaches the
- *              kernel flash driver (msm_flash_init rejects the driver type
- *              every libflash_pmic.so we have reports), so the AEC preflash
- *              cannot light the LED itself. The HAL still knows exactly when
- *              a flash still-capture is submitted, so light the LED here and
- *              switch it off again on a helper thread after the capture
- *              window has passed.
- *
- * PARAMETERS :
- *   @camera_id  : camera id issuing the strobe
- *   @brightness : brightness value in mA written to the flash classdev
- *   @durationMs : how long the LED stays lit
- *
- * RETURN     : none (best effort; failures are only logged)
- *==========================================================================*/
-int32_t QCameraFlash::fireStrobe(const int camera_id, int brightness, int durationMs)
-{
-    if (camera_id < 0 || camera_id >= MM_CAMERA_MAX_NUM_SENSORS) {
-        return -EINVAL;
-    }
-
-    std::lock_guard<std::mutex> lock(gStrobeMutex);
-
-    if (m_strobeFd[camera_id] < 0) {
-        static const char *paths[] = STROBE_PATH_CANDIDATES;
-        for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
-            if (access(paths[i], R_OK | W_OK) != 0) {
-                LOGD("strobe node '%s' is not writable, trying next", paths[i]);
-                continue;
-            }
-            m_strobeFd[camera_id] = open(paths[i], O_RDWR);
-            if (m_strobeFd[camera_id] >= 0) {
-                LOGD("strobe node '%s' opened for camera %d", paths[i], camera_id);
-                break;
-            }
-        }
-        if (m_strobeFd[camera_id] < 0) {
-            LOGE("no writable strobe node found for camera %d", camera_id);
-            return -EINVAL;
-        }
-    }
-
-    if (brightness <= 0) {
-        brightness = 300;
-    }
-    if (durationMs <= 0) {
-        durationMs = 400;
-    }
-
-    char buffer[16];
-    int bytes = snprintf(buffer, sizeof(buffer), "%d", brightness);
-    if (write(m_strobeFd[camera_id], buffer, (size_t)bytes) <= 0) {
-        LOGE("strobe brightness write failed for camera %d", camera_id);
-        return -EIO;
-    }
-    LOGD("strobe fired: camera %d brightness %d for %d ms",
-            camera_id, brightness, durationMs);
-
-    int fd = m_strobeFd[camera_id];
-    std::thread([fd, durationMs]() {
-        usleep(durationMs * 1000);
-        if (write(fd, "0", 1) <= 0) {
-            LOGE("strobe off write failed");
-        } else {
-            LOGD("strobe off");
-        }
-    }).detach();
-
-    return NO_ERROR;
 }
 
 /*===========================================================================
@@ -476,25 +269,25 @@ int32_t QCameraFlash::deinitFlash(const int camera_id)
 
     if (camera_id < 0 || camera_id >= MM_CAMERA_MAX_NUM_SENSORS) {
         LOGE("Invalid camera id: %d", camera_id);
-        return -EINVAL;
-    }
-
-    if (m_flashFds[camera_id].first < 0) {
-        LOGE("called deinitFlash for uninited first flash");
+        retVal = -EINVAL;
+    } else if (m_flashFds[camera_id] < 0) {
+        LOGE("called deinitFlash for uninited flash");
         retVal = -EINVAL;
     } else {
-        setFlashMode(camera_id, false, LED_FIRST);
-        close(m_flashFds[camera_id].first);
-        m_flashFds[camera_id].first = -1;
-    }
+        setFlashMode(camera_id, false);
 
-    if (m_flashFds[camera_id].second < 0) {
-        LOGE("called deinitFlash for uninited second flash");
-        retVal = -EINVAL;
-    } else {
-        setFlashMode(camera_id, false, LED_SECOND);
-        close(m_flashFds[camera_id].second);
-        m_flashFds[camera_id].second = -1;
+        struct msm_flash_cfg_data_t cfg;
+        cfg.cfg_type = CFG_FLASH_RELEASE;
+        retVal = ioctl(m_flashFds[camera_id],
+                VIDIOC_MSM_FLASH_CFG,
+                &cfg);
+        if (retVal < 0) {
+            LOGE("Failed to release flash for camera id: %d",
+                    camera_id);
+        }
+
+        close(m_flashFds[camera_id]);
+        m_flashFds[camera_id] = -1;
     }
 
     return retVal;
@@ -526,21 +319,23 @@ int32_t QCameraFlash::reserveFlashForCamera(const int camera_id)
                 camera_id);
     } else {
         if (m_flashOn[camera_id]) {
-            setFlashMode(camera_id, false, LED_DUAL);
+            setFlashMode(camera_id, false);
             deinitFlash(camera_id);
-        } else if (camera_id != 0 && m_flashOn[0]) {
-            /* There is only one flash LED on this board and it belongs to the
-             * back camera; a torch left burning by it must not stay on while
-             * another camera streams. */
-            setFlashMode(0, false, LED_FIRST);
         }
         m_cameraOpen[camera_id] = true;
+
+        bool hasFlash = false;
+        char flashNode[QCAMERA_MAX_FILEPATH_LENGTH];
+
+        QCamera3HardwareInterface::getFlashInfo(camera_id,
+                hasFlash,
+                flashNode);
 
         if (m_callbacks == NULL ||
                 m_callbacks->torch_mode_status_change == NULL) {
             LOGE("Callback is not defined!");
             retVal = -ENOSYS;
-        } else if (camera_id != 0) {
+        } else if (!hasFlash) {
             LOGD("Suppressing callback "
                     "because no flash exists for camera id: %d",
                     camera_id);
@@ -584,16 +379,18 @@ int32_t QCameraFlash::releaseFlashFromCamera(const int camera_id)
     } else {
         m_cameraOpen[camera_id] = false;
 
-        /* A closed camera must not leave the LED burning. */
-        if (m_flashOn[camera_id]) {
-            setFlashMode(camera_id, false, LED_DUAL);
-        }
+        bool hasFlash = false;
+        char flashNode[QCAMERA_MAX_FILEPATH_LENGTH];
+
+        QCamera3HardwareInterface::getFlashInfo(camera_id,
+                hasFlash,
+                flashNode);
 
         if (m_callbacks == NULL ||
                 m_callbacks->torch_mode_status_change == NULL) {
             LOGE("Callback is not defined!");
             retVal = -ENOSYS;
-        } else if (camera_id != 0) {
+        } else if (!hasFlash) {
             LOGD("Suppressing callback "
                     "because no flash exists for camera id: %d",
                     camera_id);

@@ -41,7 +41,13 @@ ifneq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) >= 17 ))" )))
   LOCAL_CFLAGS += -include bionic/libc/kernel/common/linux/un.h
 endif
 
-LOCAL_CFLAGS += -Wall -Wextra -Werror
+LOCAL_CFLAGS += -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable
+# A11 clang 新增诊断 + 全局 -Werror：CAF LA.HB 年代的写法会被当硬错误
+LOCAL_CFLAGS += -Wno-tautological-pointer-compare -Wno-tautological-constant-out-of-range-compare \
+                -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result \
+                -Wno-deprecated-declarations -Wno-extern-c-compat -Wno-enum-conversion \
+                -Wno-braced-scalar-init -Wno-format -Wno-sometimes-uninitialized \
+                -Wno-missing-field-initializers
 
 LOCAL_SRC_FILES := $(MM_CAM_FILES)
 

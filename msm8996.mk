@@ -138,16 +138,32 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
 # Camera
-# The HAL (camera.msm8996), the mm-camera-interface and the mm-jpeg-interface
-# are built from the source in camera/ (QCamera2 + mm-image-codec). The daemon
-# and the modules it dlopen()s are the LeEco mm-camera 2.11 set installed from
-# vendor/gree; the stock Gree Android 6 HAL is gone.
 #
-# Three libraries bridge the Android 6 blobs onto Android 11:
-#   libcamshim      - sensor-manager stubs (DT_NEEDED of the stats module)
-#   libshim_mutex   - pthread fixes the daemon double-destroys a mutex on
-#   mm-qcamera-daemon - the daemon with libshim_mutex bolted onto DT_NEEDED,
-#                     see camera_blobs/BLOBS.md for the patch procedure
+# 架构（2026-12-04 起）：
+#   HAL        —— 源码。camera.msm8996 + libmmcamera_interface + libmmjpeg_interface
+#                 来自 hardware/qcom/camera（CAF LA.HB），要按 stock blob 的 ABI 改。
+#   daemon+模块 —— stock G0245D Android 6 blob。模块在 vendor/gree（纯 stock 字节，
+#                 可用 sha1 直接核对），少数必须改字节的放 camera_blobs/ 由本文件
+#                 覆盖安装，见 BLOBS.md 与 work/stock-camera/make-camera-blobs.sh。
+#   相机 XML    —— device/gree/g0245d（板级描述，不是 blob），全部装 /vendor/etc/camera。
+#
+# Treble 约束：/vendor 必须自包含，/system 不承载 vendor 配置（VTS 会判 fail）。
+# 因此 stock blob 里任何指向 /system/etc/camera 的硬编码路径都必须在 blob 侧等长
+# 改写成 /vendor/etc/camera，不能靠「往 /system 也塞一份」绕过。
+#
+# 三个把 Android 6 blob 桥到 Android 11 的库：
+#   libcamshim      - sensor-manager 桩（stock stats 模块的 DT_NEEDED）
+#   libshim_mutex   - daemon 二次销毁 pthread_mutex 的补丁实现
+#   mm-qcamera-daemon - stock daemon + libshim_mutex 挂 DT_NEEDED
+#
+# 两个「原字节被改写」的 stock blob（都在 camera_blobs/，vendor 树里保持 stock）：
+#   mm-qcamera-daemon               socket 目录 /data/misc/camera/ -> /data/vendor/qcam/
+#   libmmcamera2_sensor_modules.so  XML 目录 /system/etc/camera/ -> /vendor/etc/camera/
+#   后者的 vendor mk 声明已删除，避免与这里的 PRODUCT_COPY_FILES 撞同一目的地。
+#
+# 历史：libmmcamera2_q3a_core.so 曾经是打过 AWB 除零守卫的 2.11 补丁 blob
+# （sha1 3f33bb8c，见 git 历史与 work/front-cam-ov8856/patch_q3a_awb_guard.py）。
+# 改用 stock q3a 之后该补丁作废，先跑 stock 原版；若真复现 SIGFPE 再重新评估。
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider@2.4-impl:32 \
     android.hardware.camera.provider@2.4-service \
@@ -158,41 +174,9 @@ PRODUCT_PACKAGES += \
     libqomx_core \
     libshim_mutex
 
-# libmmcamera2_q3a_core.so is a *patched* blob.  awb_bayer_algo_execute divides
-# by sum(weight_i * cluster_count_i) at 0x24880 and 0x248ca without checking the
-# divisor, while the only guard before it (0x247dc, "sum of the four cluster
-# counts > 0") does not cover it.  When the AWB illuminance gate rejects every
-# cluster the weights are all zero, the counts are not, and the integer divide
-# raises SIGFPE in the CAM_AECAWB thread:
-#   tgkill <- __aeabi_idiv0+8 <- 0x24881 <- awb_bayer_algo_execute+352
-#   <- awb_core_process+32 <- awb_process+54 <- stats_modules
-# The daemon dies and the camera reports "cannot connect to camera".  The front
-# ov8856 hits it every time indoors because all four clusters are either blown
-# out (day y_ave=255) or too dark (f 66, a 141), so weight_total is 0 for all of
-# them; the AWB log says so directly:
-#   AWB: day/f/a/h-cluster (rg,bg,cnt,weight_distance,weight_illuminance,
-#        weight_total, y_ave)=(0.997229,0.997229,349,1,0,0,255) ...
-#   AWB: A/F/Day cluster combined weight is 0!
-#   AWB: NO VALID STATS COLLECTED; History is Full; Not low light condition
-# The AWB tuning data itself is NOT missing - the 16-point reference grid, the
-# lowlight adjust table (-100.0/-100.0/0) and final WB gains all load and are
-# used normally, so supplying another chromatix cannot fix this.
-# work/front-cam-ov8856/patch_q3a_awb_guard.py rewrites the 14-byte guard at
-# 0x247dc into "W(day) * count(day) != 0", which is a sufficient condition for
-# the divisor to be > 0, and otherwise branches to the blob's own
-# "no data this frame" exit at 0x24f1a (movs r0,#0; add sp,#548; vpop; pop pc),
-# i.e. AWB keeps the previous white balance instead of crashing.  Nothing else
-# is touched.
-#   source:    vendor/gree/msm8996-common/proprietary/vendor/lib/
-#              libmmcamera2_q3a_core.so (sha1 92380218f4642986f6b60428743d4d181fc9c6f6)
-#   patcher:   work/front-cam-ov8856/patch_q3a_awb_guard.py
-#   result:    sha1 3f33bb8c48ce0c13c623f0c108640f3f575c5933
-# Because it replaces a stock blob under the same destination, the stock entry
-# is removed from proprietary-files.txt (127) and g0245d/msm8996-common-vendor.mk
-# (256); otherwise the two copies race and the extracted one may win.
 PRODUCT_COPY_FILES += \
     device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon \
-    device/gree/msm8996-common/camera_blobs/libmmcamera2_q3a_core.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_q3a_core.so
+    device/gree/msm8996-common/camera_blobs/libmmcamera2_sensor_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_sensor_modules.so
 
 # CNE
 PRODUCT_PACKAGES += \
