@@ -1,19 +1,22 @@
 OLD_LOCAL_PATH := $(LOCAL_PATH)
 LOCAL_PATH := $(call my-dir)
 
-ifneq ($(TARGET_USES_STOCK_CAMERA_HAL),true)
 include $(CLEAR_VARS)
 
 LOCAL_32_BIT_ONLY := $(BOARD_QTI_CAMERA_32BIT_ONLY)
 LOCAL_CFLAGS+= -D_ANDROID_ -DQCAMERA_REDEFINE_LOG
 
-LOCAL_CFLAGS += -Wall -Wextra -Werror -Wno-unused-parameter
+LOCAL_CFLAGS += -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable -Wno-unused-parameter
+# A11 clang 新增诊断 + 全局 -Werror：CAF LA.HB 年代的写法会被当硬错误
+LOCAL_CFLAGS += -Wno-tautological-pointer-compare -Wno-tautological-constant-out-of-range-compare \
+                -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result \
+                -Wno-deprecated-declarations -Wno-extern-c-compat -Wno-enum-conversion \
+                -Wno-braced-scalar-init -Wno-format -Wno-sometimes-uninitialized \
+                -Wno-missing-field-initializers
 
 LOCAL_HEADER_LIBRARIES := generated_kernel_headers
 LOCAL_HEADER_LIBRARIES += libutils_headers
 LOCAL_HEADER_LIBRARIES += media_plugin_headers
-
-LIB2D_ROTATION=false
 
 LOCAL_C_INCLUDES += \
     $(LOCAL_PATH)/inc \
@@ -22,12 +25,6 @@ LOCAL_C_INCLUDES += \
     $(LOCAL_PATH)/../../.. \
     $(LOCAL_PATH)/../../../mm-image-codec/qexif \
     $(LOCAL_PATH)/../../../mm-image-codec/qomx_core
-
-ifeq ($(strip $(LIB2D_ROTATION)),true)
-    LOCAL_C_INCLUDES += $(LOCAL_PATH)/../mm-lib2d-interface/inc
-    LOCAL_CFLAGS += -DLIB2D_ROTATION_ENABLE
-endif
-
 
 ifeq ($(strip $(TARGET_USES_ION)),true)
     LOCAL_CFLAGS += -DUSE_ION
@@ -70,14 +67,10 @@ LOCAL_SRC_FILES := \
 
 LOCAL_MODULE           := libmmjpeg_interface
 LOCAL_SHARED_LIBRARIES := libdl libcutils liblog libqomx_core libmmcamera_interface
-ifeq ($(strip $(LIB2D_ROTATION)),true)
-    LOCAL_SHARED_LIBRARIES += libmmlib2d_interface
-endif
 LOCAL_MODULE_TAGS := optional
 LOCAL_VENDOR_MODULE := true
 
 LOCAL_32_BIT_ONLY := $(BOARD_QTI_CAMERA_32BIT_ONLY)
 include $(BUILD_SHARED_LIBRARY)
-endif
 
 LOCAL_PATH := $(OLD_LOCAL_PATH)

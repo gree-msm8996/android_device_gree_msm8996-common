@@ -29,98 +29,43 @@
 
 #ifndef __QCAMERADISPLAY_H__
 #define __QCAMERADISPLAY_H__
-#ifdef USE_DISPLAY_SERVICE
-#ifdef LIKELY
-#undef LIKELY
-#undef UNLIKELY
-#endif //LIKELY
-#include <android/frameworks/displayservice/1.0/IDisplayService.h>
-#include <android/frameworks/displayservice/1.0/IEventCallback.h>
-#include <android/frameworks/displayservice/1.0/IDisplayEventReceiver.h>
-#include <android/looper.h>
-#include <utils/Looper.h>
 
-using ::android::frameworks::displayservice::V1_0::IDisplayEventReceiver;
-using ::android::frameworks::displayservice::V1_0::IDisplayService;
-using ::android::frameworks::displayservice::V1_0::IEventCallback;
-using ::android::frameworks::displayservice::V1_0::Status;
-using ::android::hardware::Return;
-using ::android::hardware::Void;
-using ::android::sp;
-#else //USE_DISPLAY_SERVICE
 #include <utils/Timers.h>
-#include <gui/DisplayEventReceiver.h>
-#endif //USE_DISPLAY_SERVICE
 
 namespace qcamera {
 
-#define CAMERA_NUM_VSYNC_INTERVAL_HISTORY  8
-#define NSEC_PER_MSEC 1000000LLU
-
-#ifdef USE_DISPLAY_SERVICE
-class QCameraDisplay : public IEventCallback {
-#else //USE_DISPLAY_SERVICE
+/*===========================================================================
+ * CLASS      : QCameraDisplay
+ *
+ * DESCRIPTION: CAF 里用来把 VFE 时间戳换算成「预期上屏时间」的辅助类，
+ *              本来靠 display vsync 序列做平均间隔估计。
+ *
+ * 本 ROM 为什么简化成空实现（两套上游实现都不能用）：
+ *   1) LA.HB 原版用 libgui 的 DisplayEventReceiver，构造时通过
+ *      defaultServiceManager() 找 SurfaceFlinger。vendor 进程的默认 binder
+ *      域是 /dev/vndbinder，那里没有 SF，于是构造/线程会无限等待
+ *      （"Waiting for service 'SurfaceFlinger' on '/dev/vndbinder'"）。
+ *      provider 2.4 的 LegacyCameraProviderImpl_2_4::initialize() 会用
+ *      openLegacy 探一次 HAL1，正好撞上这段死等，导致 HIDL 注册永远不完成。
+ *   2) 乐视树改写的 displayservice HIDL 版本在本 ROM 也走不通：
+ *      android.frameworks.displayservice@1.0 只有 /system/lib 的核心变体，
+ *      没有 vendor 变体进镜像，HAL dlopen 时报
+ *      "library "android.frameworks.displayservice@1.0.so" not found"。
+ *
+ * 而 displayservice 版本的实际行为本来就是「不产生时间戳」：
+ * init()/startVsync() 全树无人调用 -> m_bSyncing 恒 false ->
+ * computePresentationTimeStamp() 恒返回 0。所以这里直接返回 0，
+ * 与之前能正常出图的那套配置逐位等价，且不引入任何平台依赖。
+ *==========================================================================*/
 class QCameraDisplay {
-#endif //USE_DISPLAY_SERVICE
-
 public:
     QCameraDisplay();
     ~QCameraDisplay();
 
-#ifdef USE_DISPLAY_SERVICE
-    void        init();
-    bool        isInited() { return m_bInitDone; }
-    bool        isSyncing() {return m_bSyncing; }
-
-    bool        startVsync(bool start);
-
-    Return<void> onVsync(uint64_t timestamp, uint32_t count) override {
-        ALOGV("onVsync: timestamp=%llu count=%d", timestamp, count);
-        computeAverageVsyncInterval(timestamp);
-        return Void();
-    }
-    Return<void> onHotplug(uint64_t timestamp, bool connected) override {
-        ALOGV("onHotplug: timestamp=%llu connected=%s", timestamp, connected ? "true" : "false");
-        return Void();
-    }
-
-#else //USE_DISPLAY_SERVICE
-    static int   vsyncEventReceiverCamera(int fd, int events, void* data);
-    static void* vsyncThreadCamera(void * data);
-#endif //USE_DISPLAY_SERVICE
-    void        computeAverageVsyncInterval(nsecs_t currentVsyncTimeStamp);
+    // 返回 0 表示「本帧不提供额外上屏时间戳」，调用方沿用 VFE 时间戳。
     nsecs_t     computePresentationTimeStamp(nsecs_t frameTimeStamp);
-private:
-    nsecs_t   mVsyncTimeStamp;
-    nsecs_t   mAvgVsyncInterval;
-    nsecs_t   mOldTimeStamp;
-    nsecs_t   mVsyncIntervalHistory[CAMERA_NUM_VSYNC_INTERVAL_HISTORY];
-    nsecs_t   mVsyncHistoryIndex;
-    nsecs_t   mAdditionalVsyncOffsetForWiggle;
-    // Tunable property. Increasing this will increase the frame delay and will loose
-    // the real time display.
-    uint32_t  mNum_vsync_from_vfe_isr_to_presentation_timestamp;
-    // Tunable property. Set the time stamp x ns prior to expected vsync so that
-    // it will be picked in that vsync
-    nsecs_t  mSet_timestamp_num_ns_prior_to_vsync;
-    // Tunable property for filtering timestamp wiggle when VFE ISR crosses
-    // over MDP ISR over a period. Typical scenario is VFE is running at
-    // 30.2 fps vs display running at 60 fps.
-    nsecs_t  mVfe_and_mdp_freq_wiggle_filter_max_ns;
-    nsecs_t  mVfe_and_mdp_freq_wiggle_filter_min_ns;
-#ifdef USE_DISPLAY_SERVICE
-    bool     m_bInitDone;
-    bool     m_bSyncing;
-    sp<IDisplayEventReceiver> mDisplayEventReceiver;
-    sp<IDisplayService> mDisplayService;
-#else //USE_DISPLAY_SERVICE
-    pthread_t mVsyncThreadCameraHandle;
-    uint32_t  mThreadExit;
-    android::DisplayEventReceiver  mDisplayEventReceiver;
-#endif //USE_DISPLAY_SERVICE
-
 };
 
 }; // namespace qcamera
 
-#endif /* __QCAMERADISPLAY_H__ */
+#endif // __QCAMERADISPLAY_H__

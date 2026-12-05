@@ -7,6 +7,11 @@
 # Sys files
 /sys/devices/soc/75b7000\.i2c/i2c-9/9-[0-9a-f]+/leds(/.*)?    u:object_r:sysfs_leds:s0
 /sys/devices/soc/leds-qpnp-[0-9]+/leds(/.*)?                  u:object_r:sysfs_leds:s0
+# PMIC flash LED classdev (qpnp-flash on PMI8994).  The camera HAL writes
+# .../leds/led:torch_{0,1}/brightness to implement setTorchMode(); without a
+# label of its own the node falls into the catch-all sysfs type and
+# hal_camera_default has no write permission on it.
+/sys/devices/soc/[0-9a-f]+\.qcom,spmi/.*/leds(/.*)?           u:object_r:sysfs_leds:s0
 
 /sys/devices/soc/75ba000\.i2c/i2c-12/12-[0-9a-f]+/panel_(color|vendor)                  u:object_r:sysfs_panel:s0
 
@@ -30,6 +35,14 @@
 /data/decrypt\.txt                    u:object_r:thermal_data_file:s0
 /data/misc/stargate(/.*)?             u:object_r:qfp-daemon_core_data_file:s0
 /data/vendor/misc/audio/acdbdata/delta(/.*)?       u:object_r:acdbdelta_vendor_data_file:s0
+# mm-camera 2.11 (the source-built QCamera2 HAL + mm-qcamera-daemon pair) puts
+# its HAL/daemon unix sockets in /data/vendor/qcam/cam_socket%d, not in the
+# /data/misc/camera path the 2.2.0-era stock gree blobs used.  Label it as
+# vendor_camera_data_file so the stock qcom policy grants mm-qcamerad
+# (w_dir_perms on dir, create/unlink on sock_file) and hal_camera (write on
+# sock_file) access.  Without this the daemon's bind() fails with EADDRINUSE
+# and every camera open() returns EFAULT.
+/data/vendor/qcam(/.*)?               u:object_r:vendor_camera_data_file:s0
 
 # Persist files
 /(mnt/vendor)/persist/audio/us_cal                 u:object_r:persist_usf_cal_file:s0

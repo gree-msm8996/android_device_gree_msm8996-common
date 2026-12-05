@@ -93,6 +93,11 @@ BOARD_HAVE_BLUETOOTH_QCOM := true
 QCOM_BT_USE_BTNV := true
 
 # Camera
+# HAL (camera.msm8996 + libmmcamera_interface + libmmjpeg_interface) 由源码编译，
+# 源码在 device/gree/msm8996-common/camera/（CAF LA.HB.1.3.1 + MAX_ZOOMS_CNT=61），
+# 已按 stock G0245D blob 的 ABI 校准。
+# daemon 与它 dlopen 的模块用 stock（camera_blobs/ + vendor/gree），
+# 详见 camera_blobs/BLOBS.md。
 BOARD_QTI_CAMERA_32BIT_ONLY := true
 TARGET_PROCESS_SDK_VERSION_OVERRIDE += \
     /vendor/bin/mm-qcamera-daemon=26
@@ -100,12 +105,9 @@ TARGET_SUPPORT_HAL1 := false
 TARGET_USES_MEDIA_EXTENSIONS := true
 TARGET_USES_QTI_CAMERA_DEVICE := true
 USE_DEVICE_SPECIFIC_CAMERA := true
-# G0245D ships the stock Android6 camera HAL + mm-camera/jpeg/lib2d interface
-# blobs via PRODUCT_COPY_FILES (vendor/gree). The LOS QCamera2 source modules
-# (camera.msm8996, libmmcamera_interface, libmmjpeg_interface,
-# libmmlib2d_interface) install to the same paths, so their build rules are
-# disabled to avoid duplicate-target collisions in ckati.
-TARGET_USES_STOCK_CAMERA_HAL := true
+# The camera HAL (camera.msm8996) and its two interface libs are built from the
+# source in camera/; the stock Gree Android 6 HAL blob is only used as the ABI
+# reference (work/stock-fw/hw/camera.msm8996.so), never installed.
 
 # Display
 MAX_VIRTUAL_DISPLAY_DIMENSION := 4096

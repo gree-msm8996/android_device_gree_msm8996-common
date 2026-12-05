@@ -4,3 +4,12 @@ cc_library {
     shared_libs: ["libbase"],
     vendor: true
 }
+
+/* DT_NEEDED of the LeEco libmmcamera2_stats_modules.so - see camshim.cpp. */
+cc_library_shared {
+    name: "libcamshim",
+    srcs: ["camshim.cpp"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    vendor: true,
+    compile_multilib: "32",
+}

@@ -1,4 +1,4 @@
-/* Copyright (c) 2012-2016, The Linux Foundation. All rights reserved.
+/* Copyright (c) 2012-2015, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -27,14 +27,12 @@
  *
  */
 
-// System dependencies
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <string.h>
-#include <unistd.h>
 
-// Camera dependencies
 #include "mm_camera_dbg.h"
 #include "mm_camera_sock.h"
 
@@ -74,11 +72,8 @@ int mm_camera_socket_create(int cam_id, mm_camera_sock_type_t sock_type)
 
     memset(&sock_addr, 0, sizeof(sock_addr));
     sock_addr.addr_un.sun_family = AF_UNIX;
-    /* G0245D: stock blob-era mm-qcamera-daemon binds its command sockets
-     * at /data/misc/camera/cam_socket%d (see stock daemon string table),
-     * not at the newer /data/vendor/camera path. */
     snprintf(sock_addr.addr_un.sun_path,
-             UNIX_PATH_MAX, "/data/misc/camera/cam_socket%d", cam_id);
+             UNIX_PATH_MAX, QCAMERA_SOCKET_LOCATION"cam_socket%d", cam_id);
     rc = connect(socket_fd, &sock_addr.addr, sizeof(sock_addr.addr_un));
     if (0 != rc) {
       close(socket_fd);

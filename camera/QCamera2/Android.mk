@@ -2,7 +2,6 @@ ifneq (,$(filter $(TARGET_ARCH), arm arm64))
 
 LOCAL_PATH:= $(call my-dir)
 
-ifneq ($(TARGET_USES_STOCK_CAMERA_HAL),true)
 include $(CLEAR_VARS)
 
 LOCAL_SRC_FILES := \
@@ -12,7 +11,6 @@ LOCAL_SRC_FILES := \
         util/QCameraPerf.cpp \
         util/QCameraQueue.cpp \
         util/QCameraDisplay.cpp \
-        util/QCameraCommon.cpp \
         QCamera2Hal.cpp \
         QCamera2Factory.cpp
 
@@ -27,14 +25,22 @@ LOCAL_SRC_FILES += \
         HAL3/QCamera3CropRegionMapper.cpp \
         HAL3/QCamera3StreamMem.cpp
 
-LOCAL_CFLAGS := -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-variable
+LOCAL_CFLAGS := -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable \
+                -Wno-tautological-pointer-compare -Wno-tautological-constant-out-of-range-compare \
+                -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result
+
+ifeq ($(TARGET_DEVICE), x2)
+LOCAL_CFLAGS += -DDEVICE_X2
+endif
 
 #HAL 1.0 source
-
-ifeq ($(TARGET_SUPPORT_HAL1),false)
+#
+# 注意：LA.HB 的 QCamera2Factory.cpp 无条件引用 QCameraMuxer 与
+# QCamera2HardwareInterface（HAL1 实现），不存在 QCAMERA_HAL3_SUPPORT /
+# QCAMERA_HAL1_SUPPORT 这两个宏的任何 #ifdef 保护（全树 grep 为 0）。
+# 所以不管 TARGET_SUPPORT_HAL1 取什么值，HAL1 源文件都必须编进来，
+# 否则 camera.msm8996 链接失败。宏本身已无人读取，保留只为可读性。
 LOCAL_CFLAGS += -DQCAMERA_HAL3_SUPPORT
-else
-LOCAL_CFLAGS += -DQCAMERA_HAL1_SUPPORT
 LOCAL_SRC_FILES += \
         HAL/QCamera2HWI.cpp \
         HAL/QCameraMuxer.cpp \
@@ -47,7 +53,6 @@ LOCAL_SRC_FILES += \
         HAL/QCameraParameters.cpp \
         HAL/QCameraParametersIntf.cpp \
         HAL/QCameraThermalAdapter.cpp
-endif
 
 # System header file path prefix
 LOCAL_CFLAGS += -DSYSTEM_HEADER_PREFIX=sys
@@ -55,21 +60,16 @@ LOCAL_CFLAGS += -DSYSTEM_HEADER_PREFIX=sys
 LOCAL_CFLAGS += -DHAS_MULTIMEDIA_HINTS -D_ANDROID
 
 
-ifeq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) <= 23 ))" )))
-LOCAL_CFLAGS += -DUSE_HAL_3_3
-endif
-
 #use media extension
 ifeq ($(TARGET_USES_MEDIA_EXTENSIONS), true)
 LOCAL_CFLAGS += -DUSE_MEDIA_EXTENSIONS
 endif
 
-#USE_DISPLAY_SERVICE from Android O onwards
-#to receive vsync event from display
-ifeq ($(filter OMR1 O 8.1.0, $(PLATFORM_VERSION)), )
-USE_DISPLAY_SERVICE := true
-LOCAL_CFLAGS += -DUSE_DISPLAY_SERVICE
-endif
+# Vsync / 上屏时间戳：见 util/QCameraDisplay.h 的说明。两条上游实现都不能用
+# （libgui 版在 vendor 进程里死等 SurfaceFlinger；displayservice 版在本 ROM
+# 没有 vendor 变体的 .so），已简化为恒返回 0 的等价实现，因此不再需要
+# android.frameworks.displayservice@1.0，也不再定义 USE_DISPLAY_SERVICE。
+USE_DISPLAY_SERVICE := false
 
 #HAL 1.0 Flags
 LOCAL_CFLAGS += -DDEFAULT_DENOISE_MODE_ON -DHAL3 -DQCAMERA_REDEFINE_LOG
@@ -89,37 +89,47 @@ LOCAL_C_INCLUDES := \
 LOCAL_C_INCLUDES += \
         $(LOCAL_PATH)/HAL
 
-ifeq ($(TARGET_COMPILE_WITH_MSM_KERNEL),true)
+# A11: cam_capability_t / metadata 的 C++ 封装在 frameworks/av/camera 下。
+# LA.HB 那年的源码写的是 <camera/CameraMetadata.h>，这个目录当年由其他
+# 模块的导出头带进来；在 A11 的 make 里不会自动导出，必须显式加。
+LOCAL_C_INCLUDES += \
+        frameworks/av/camera/include
+
 LOCAL_HEADER_LIBRARIES := generated_kernel_headers
-endif
 ifeq ($(TARGET_TS_MAKEUP),true)
 LOCAL_CFLAGS += -DTARGET_TS_MAKEUP
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/HAL/tsMakeuplib/include
 endif
-ifneq (,$(filter msm8974 msm8916 msm8226 msm8610 msm8916 apq8084 msm8084 msm8994 msm8992 msm8952 msm8937 msm8953 msm8996 msmcobalt msmfalcon, $(TARGET_BOARD_PLATFORM)))
+ifneq (,$(filter msm8974 msm8916 msm8226 msm8610 msm8916 apq8084 msm8084 msm8994 msm8992 msm8952 msm8937 msm8953 msm8996 msmcobalt, $(TARGET_BOARD_PLATFORM)))
     LOCAL_CFLAGS += -DVENUS_PRESENT
 endif
 
-ifneq (,$(filter msm8996 msmcobalt msmfalcon,$(TARGET_BOARD_PLATFORM)))
+ifneq (,$(filter msm8996 msmcobalt,$(TARGET_BOARD_PLATFORM)))
     LOCAL_CFLAGS += -DUBWC_PRESENT
 endif
 
 #LOCAL_STATIC_LIBRARIES := libqcamera2_util
+LOCAL_C_INCLUDES += \
+        $(TARGET_OUT_HEADERS)/qcom/display
 LOCAL_C_INCLUDES += \
         $(call project-path-for,qcom-display)/libqservice
 LOCAL_SHARED_LIBRARIES := liblog libhardware libutils libcutils libdl libsync
 LOCAL_SHARED_LIBRARIES += libmmcamera_interface libmmjpeg_interface libui libcamera_metadata
 LOCAL_SHARED_LIBRARIES += libqdMetaData libqservice libbinder
 ifeq ($(USE_DISPLAY_SERVICE),true)
-LOCAL_SHARED_LIBRARIES += android.frameworks.displayservice@1.0 libhidlbase libhidltransport
+LOCAL_SHARED_LIBRARIES += android.frameworks.displayservice@1.0 android.hidl.base@1.0 libhidlbase
 else
 LOCAL_SHARED_LIBRARIES += libgui
 endif
+# LA.HB 的 HAL/QCamera2HWI.cpp 还 include 了 <gui/Surface.h> 与 <binder/*>，
+# 这些头由 libgui 导出（libgui 的 libhidl.token 依赖提供 hidl/HybridInterface.h）。
+# 只是取头，不实例化 DisplayEventReceiver，所以不会在 vendor 进程里等 SurfaceFlinger。
+LOCAL_SHARED_LIBRARIES += libgui
 ifeq ($(TARGET_TS_MAKEUP),true)
 LOCAL_SHARED_LIBRARIES += libts_face_beautify_hal libts_detected_face_hal
 endif
-LOCAL_HEADER_LIBRARIES += camera_common_headers
 LOCAL_HEADER_LIBRARIES += display_headers
+LOCAL_HEADER_LIBRARIES += camera_common_headers
 LOCAL_HEADER_LIBRARIES += media_plugin_headers
 LOCAL_HEADER_LIBRARIES += libandroid_sensor_headers
 LOCAL_HEADER_LIBRARIES += libcutils_headers
@@ -131,12 +141,11 @@ LOCAL_STATIC_LIBRARIES := android.hardware.camera.common@1.0-helper
 
 LOCAL_MODULE_RELATIVE_PATH := hw
 LOCAL_MODULE := camera.$(TARGET_BOARD_PLATFORM)
-LOCAL_VENDOR_MODULE := true
 LOCAL_MODULE_TAGS := optional
+LOCAL_VENDOR_MODULE := true
 
 LOCAL_32_BIT_ONLY := $(BOARD_QTI_CAMERA_32BIT_ONLY)
 include $(BUILD_SHARED_LIBRARY)
-endif
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := camera_common_headers

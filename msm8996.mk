@@ -138,23 +138,45 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
 # Camera
-# The Android 6 stock Gree HAL (camera.msm8996.so) and the stock
-# libmmcamera_interface / libmmjpeg_interface blobs are installed from
-# vendor/gree (msm8996-common-vendor.mk); they are ABI-consistent with the
-# stock mm-qcamera-daemon. Only the Android 11 framework boundary is shimmed
-# (libgu2 / libshim_camera / libshim_metadata / libshim_mutex). The LineageOS
-# QCamera2 HAL is deliberately NOT built for this device.
-# libqomx_core is still source-built (camera/mm-image-codec): the stock
-# libmmjpeg_interface.so DT_NEEDEDs it and no stock blob exists for it.
+#
+# 架构（2026-12-04 起）：
+#   HAL        —— 源码。camera.msm8996 + libmmcamera_interface + libmmjpeg_interface
+#                 来自 hardware/qcom/camera（CAF LA.HB），要按 stock blob 的 ABI 改。
+#   daemon+模块 —— stock G0245D Android 6 blob。模块在 vendor/gree（纯 stock 字节，
+#                 可用 sha1 直接核对），少数必须改字节的放 camera_blobs/ 由本文件
+#                 覆盖安装，见 BLOBS.md 与 work/stock-camera/make-camera-blobs.sh。
+#   相机 XML    —— device/gree/g0245d（板级描述，不是 blob），全部装 /vendor/etc/camera。
+#
+# Treble 约束：/vendor 必须自包含，/system 不承载 vendor 配置（VTS 会判 fail）。
+# 因此 stock blob 里任何指向 /system/etc/camera 的硬编码路径都必须在 blob 侧等长
+# 改写成 /vendor/etc/camera，不能靠「往 /system 也塞一份」绕过。
+#
+# 三个把 Android 6 blob 桥到 Android 11 的库：
+#   libcamshim      - sensor-manager 桩（stock stats 模块的 DT_NEEDED）
+#   libshim_mutex   - daemon 二次销毁 pthread_mutex 的补丁实现
+#   mm-qcamera-daemon - stock daemon + libshim_mutex 挂 DT_NEEDED
+#
+# 两个「原字节被改写」的 stock blob（都在 camera_blobs/，vendor 树里保持 stock）：
+#   mm-qcamera-daemon               socket 目录 /data/misc/camera/ -> /data/vendor/qcam/
+#   libmmcamera2_sensor_modules.so  XML 目录 /system/etc/camera/ -> /vendor/etc/camera/
+#   后者的 vendor mk 声明已删除，避免与这里的 PRODUCT_COPY_FILES 撞同一目的地。
+#
+# 历史：libmmcamera2_q3a_core.so 曾经是打过 AWB 除零守卫的 2.11 补丁 blob
+# （sha1 3f33bb8c，见 git 历史与 work/front-cam-ov8856/patch_q3a_awb_guard.py）。
+# 改用 stock q3a 之后该补丁作废，先跑 stock 原版；若真复现 SIGFPE 再重新评估。
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider@2.4-impl:32 \
     android.hardware.camera.provider@2.4-service \
-    libgu2 \
-    libshim_camera \
-    libqomx_core
+    camera.msm8996 \
+    libcamshim \
+    libmmcamera_interface \
+    libmmjpeg_interface \
+    libqomx_core \
+    libshim_mutex
 
 PRODUCT_COPY_FILES += \
-    device/gree/msm8996-common/camera_shims/gree-camera.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/gree-camera.rc
+    device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon \
+    device/gree/msm8996-common/camera_blobs/libmmcamera2_sensor_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_sensor_modules.so
 
 # CNE
 PRODUCT_PACKAGES += \
