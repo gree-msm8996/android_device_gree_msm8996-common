@@ -73,7 +73,12 @@ QCamera2Factory::QCamera2Factory()
     mNumOfCameras = get_num_of_cameras();
     int bDualCamera = 0;
     char prop[PROPERTY_VALUE_MAX];
-    property_get("persist.camera.HAL3.enabled", prop, "1");
+    /* g0245d: HAL3 switch lives in vendor/build.prop.  Android 11 requires
+     * vendor partitions to own persist.vendor.* props (platform namespaces
+     * like persist.camera.* cannot be declared from the vendor side), so
+     * read the vendor-prefixed name; default stays "1" (HAL3 always on
+     * unless explicitly disabled from vendor/build.prop). */
+    property_get("persist.vendor.camera.HAL3.enabled", prop, "1");
     int isHAL3Enabled = atoi(prop);
 
     // Signifies whether system has to enable dual camera mode

@@ -321,6 +321,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.hardware.lights=gree
 
+# Camera HAL3 switch, owned by the vendor partition.  QCamera2Factory reads
+# persist.vendor.camera.HAL3.enabled (vendor namespaces are mandatory for
+# vendor-owned persist props on Android 11); default "1" in the source, so
+# this line is the explicit vendor-declared control point.
+PRODUCT_PROPERTY_OVERRIDES += \
+    persist.vendor.camera.HAL3.enabled=1
+
 # Media
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
