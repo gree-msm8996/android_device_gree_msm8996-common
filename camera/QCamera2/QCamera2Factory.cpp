@@ -478,8 +478,24 @@ int QCamera2Factory::openLegacy(
         int32_t cameraId, uint32_t halVersion, struct hw_device_t** hw_device)
 {
     int rc = NO_ERROR;
+    char prop[PROPERTY_VALUE_MAX];
 
     LOGI("openLegacy halVersion: %d", halVersion);
+    /* g0245d: HAL3-only camera.  LegacyCameraProviderImpl_2_4 opens every
+     * camera through open_legacy() during provider start-up just to learn
+     * whether it can advertise an API1 device.  With HAL3 enabled that builds
+     * a complete HAL1 session inside the daemon (NEW_SESSION, stream setup on
+     * the VFE) and then tears it straight down again; the teardown is what
+     * leaves a half-configured session behind.  The next HAL3 open then hits
+     * "wait for stream cfg done failed -110" and the ISP keeps DMA-ing at
+     * unmapped buffers, which is what a green preview and green stills look
+     * like.  Refuse the probe instead: Camera1 clients are served by the
+     * camera2 shim on top of the HAL3 device and never use this entry point. */
+    property_get("persist.vendor.camera.HAL3.enabled", prop, "1");
+    if (atoi(prop)) {
+        LOGI("HAL3 enabled, not exposing an API1 legacy device");
+        return -EINVAL;
+    }
     //Assumption: all cameras can support legacy API version
     if (cameraId < 0 || cameraId >= gQCamera2Factory->getNumberOfCameras())
         return -ENODEV;

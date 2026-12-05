@@ -53,6 +53,7 @@
 #include <cutils/properties.h>
 #include <dlfcn.h>
 #include <signal.h>
+#include <unistd.h>
 
 #include <binder/Parcel.h>
 #include <binder/IServiceManager.h>
@@ -5835,7 +5836,30 @@ int QCamera3HardwareInterface::initCapabilities(uint32_t cameraId)
     mm_camera_vtbl_t *cameraHandle = NULL;
     QCamera3HeapMemory *capabilityHeap = NULL;
 
-    rc = camera_open((uint8_t)cameraId, &cameraHandle);
+    /* g0245d: the camera provider queries every camera's capabilities during
+     * its own start-up, which can happen while mm-qcamera-daemon is still
+     * loading its sensor modules.  camera_open() then fails with -ETIMEDOUT
+     * (the kernel's NEW_SESSION handshake gives the daemon 6.5 s, measured
+     * from "msm_post_event: Timed out / NEW_SESSION event failed, rc -110" in
+     * dmesg at ~17 s after boot).  The failure used to be final: the provider
+     * dropped that camera and the rest of the boot only ever saw one camera,
+     * so camera apps refused to open.  Retry the handshake a few times; by
+     * then the daemon is up and the query succeeds. */
+    for (int attempt = 0; attempt < 3; attempt++) {
+        rc = camera_open((uint8_t)cameraId, &cameraHandle);
+        if (!rc && cameraHandle) {
+            break;
+        }
+        LOGE("camera_open failed (attempt %d/3). rc = %d, handle = %p",
+                attempt + 1, rc, cameraHandle);
+        if (cameraHandle) {
+            cameraHandle->ops->close_camera(cameraHandle->camera_handle);
+            cameraHandle = NULL;
+        }
+        if (attempt < 2) {
+            usleep(700 * 1000);
+        }
+    }
     if (rc) {
         LOGE("camera_open failed. rc = %d", rc);
         goto open_failed;

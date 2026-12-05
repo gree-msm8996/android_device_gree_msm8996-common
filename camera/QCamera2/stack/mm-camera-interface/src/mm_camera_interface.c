@@ -1692,6 +1692,78 @@ void sort_camera_info(int num_cam)
 }
 
 /*===========================================================================
+ * FUNCTION   : enumerate_camera_nodes
+ *
+ * DESCRIPTION: Walk /dev/mediaN and collect the video node of every camera.
+ *              g_cam_ctrl.video_dev_name[] is filled in camera order.
+ *
+ * RETURN     : number of camera nodes found
+ *==========================================================================*/
+static int8_t enumerate_camera_nodes()
+{
+    int rc = 0;
+    int dev_fd = -1;
+    int num_media_devices = 0;
+    int8_t num_cameras = 0;
+    struct media_device_info mdev_info;
+
+    while (1) {
+        uint32_t num_entities = 1U;
+        char dev_name[32];
+
+        snprintf(dev_name, sizeof(dev_name), "/dev/media%d", num_media_devices);
+        dev_fd = open(dev_name, O_RDWR | O_NONBLOCK);
+        if (dev_fd < 0) {
+            LOGD("Done discovering media devices: %s\n", strerror(errno));
+            break;
+        }
+        num_media_devices++;
+        memset(&mdev_info, 0, sizeof(mdev_info));
+        rc = ioctl(dev_fd, MEDIA_IOC_DEVICE_INFO, &mdev_info);
+        if (rc < 0) {
+            LOGE("Error: ioctl media_dev failed: %s\n", strerror(errno));
+            close(dev_fd);
+            dev_fd = -1;
+            break;
+        }
+
+        if (strncmp(mdev_info.model, MSM_CAMERA_NAME, sizeof(mdev_info.model)) != 0) {
+            close(dev_fd);
+            dev_fd = -1;
+            continue;
+        }
+
+        while (1) {
+            struct media_entity_desc entity;
+            memset(&entity, 0, sizeof(entity));
+            entity.id = num_entities++;
+            rc = ioctl(dev_fd, MEDIA_IOC_ENUM_ENTITIES, &entity);
+            if (rc < 0) {
+                LOGD("Done enumerating media entities\n");
+                rc = 0;
+                break;
+            }
+            if (entity.type == MEDIA_ENT_T_DEVNODE_V4L &&
+                    entity.group_id == QCAMERA_VNODE_GROUP_ID) {
+                if (num_cameras >= MM_CAMERA_MAX_NUM_SENSORS) {
+                    break;
+                }
+                strlcpy(g_cam_ctrl.video_dev_name[num_cameras],
+                     entity.name, sizeof(entity.name));
+                LOGI("dev_info[id=%d,name='%s']\n",
+                    (int)num_cameras, g_cam_ctrl.video_dev_name[num_cameras]);
+                num_cameras++;
+                break;
+            }
+        }
+        close(dev_fd);
+        dev_fd = -1;
+    }
+
+    return num_cameras;
+}
+
+/*===========================================================================
  * FUNCTION   : get_num_of_cameras
  *
  * DESCRIPTION: get number of cameras
@@ -1788,54 +1860,30 @@ uint8_t get_num_of_cameras()
 
 
     num_media_devices = 0;
-    while (1) {
-        uint32_t num_entities = 1U;
-        char dev_name[32];
 
-        snprintf(dev_name, sizeof(dev_name), "/dev/media%d", num_media_devices);
-        dev_fd = open(dev_name, O_RDWR | O_NONBLOCK);
-        if (dev_fd < 0) {
-            LOGD("Done discovering media devices: %s\n", strerror(errno));
-            break;
-        }
-        num_media_devices++;
-        memset(&mdev_info, 0, sizeof(mdev_info));
-        rc = ioctl(dev_fd, MEDIA_IOC_DEVICE_INFO, &mdev_info);
-        if (rc < 0) {
-            LOGE("Error: ioctl media_dev failed: %s\n", strerror(errno));
-            close(dev_fd);
-            dev_fd = -1;
-            num_cameras = 0;
-            break;
-        }
-
-        if(strncmp(mdev_info.model, MSM_CAMERA_NAME, sizeof(mdev_info.model)) != 0) {
-            close(dev_fd);
-            dev_fd = -1;
-            continue;
-        }
-
-        while (1) {
-            struct media_entity_desc entity;
-            memset(&entity, 0, sizeof(entity));
-            entity.id = num_entities++;
-            rc = ioctl(dev_fd, MEDIA_IOC_ENUM_ENTITIES, &entity);
-            if (rc < 0) {
-                LOGD("Done enumerating media entities\n");
-                rc = 0;
-                break;
-            }
-            if(entity.type == MEDIA_ENT_T_DEVNODE_V4L && entity.group_id == QCAMERA_VNODE_GROUP_ID) {
-                strlcpy(g_cam_ctrl.video_dev_name[num_cameras],
-                     entity.name, sizeof(entity.name));
-                LOGI("dev_info[id=%d,name='%s']\n",
-                    (int)num_cameras, g_cam_ctrl.video_dev_name[num_cameras]);
-                num_cameras++;
-                break;
+    /* The sensor probe above only guarantees that probing *started*; each
+     * camera's media device is registered by the kernel a little later, one
+     * after the other.  The HAL calls this once and caches the result for the
+     * rest of the boot, so reading the list too early used to pin the whole
+     * boot to a single camera -- which in turn makes the framework believe
+     * the front camera does not exist and the camera apps fail to open.
+     * Wait for the list to settle instead; a one-camera answer is exactly the
+     * ambiguous case, so keep polling for the full window there. */
+    usleep(200 * 1000);
+    num_cameras = enumerate_camera_nodes();
+    if (num_cameras < 2) {
+        int i;
+        for (i = 0; i < 18; i++) {
+            int8_t again;
+            usleep(100 * 1000);
+            again = enumerate_camera_nodes();
+            if (again > num_cameras) {
+                num_cameras = again;
+                if (num_cameras >= 2) {
+                    break;
+                }
             }
         }
-        close(dev_fd);
-        dev_fd = -1;
     }
     g_cam_ctrl.num_cam = num_cameras;
 
