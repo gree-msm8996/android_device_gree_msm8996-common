@@ -118,13 +118,18 @@ LOCAL_SHARED_LIBRARIES += libmmcamera_interface libmmjpeg_interface libui libcam
 LOCAL_SHARED_LIBRARIES += libqdMetaData libqservice libbinder
 ifeq ($(USE_DISPLAY_SERVICE),true)
 LOCAL_SHARED_LIBRARIES += android.frameworks.displayservice@1.0 android.hidl.base@1.0 libhidlbase
-else
-LOCAL_SHARED_LIBRARIES += libgui
 endif
-# LA.HB 的 HAL/QCamera2HWI.cpp 还 include 了 <gui/Surface.h> 与 <binder/*>，
-# 这些头由 libgui 导出（libgui 的 libhidl.token 依赖提供 hidl/HybridInterface.h）。
-# 只是取头，不实例化 DisplayEventReceiver，所以不会在 vendor 进程里等 SurfaceFlinger。
-LOCAL_SHARED_LIBRARIES += libgui
+# LA.HB 的 HAL/QCamera2HWI.cpp 只 include 了 <gui/Surface.h> 与 <binder/*> 取类型
+# 声明，从不实例化 Surface/DisplayEventReceiver（见 util/QCameraDisplay.h），因此
+# 只需要 libgui 的头，不需要链 libgui 本体：full Treble 下 libgui 是 VNDK-private，
+# vendor 模块（camera.msm8996）链接它会被 soong 拒绝
+# （"can not link against libgui.vendor (native:vndk_private)"）。
+# libgui_headers 是 vendor_available 头库，正是给这种"只取头"的场景用的。
+LOCAL_HEADER_LIBRARIES += libgui_headers
+# 以前链 libgui 时，<EGL/egl.h>（libgui 的 BufferSlot.h 引用）是靠 libEGL 的
+# 导出头传递进来的；改成只取头之后这条传递链断了，libEGL_headers 是
+# ndk_headers 模块（进不了 LOCAL_HEADER_LIBRARIES），所以直接给 include 路径。
+LOCAL_C_INCLUDES += frameworks/native/opengl/include
 ifeq ($(TARGET_TS_MAKEUP),true)
 LOCAL_SHARED_LIBRARIES += libts_face_beautify_hal libts_detected_face_hal
 endif

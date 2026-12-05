@@ -152,14 +152,17 @@ PRODUCT_COPY_FILES += \
 # 改写成 /vendor/etc/camera，不能靠「往 /system 也塞一份」绕过。
 #
 # 三个把 Android 6 blob 桥到 Android 11 的库：
-#   libcamshim      - sensor-manager 桩（stock stats 模块的 DT_NEEDED）
+#   libcamshim      - sensor-manager / ALooper 桩（stats 模块的 DT_NEEDED，
+#                     full Treble 之后它不能再去 /system 里拿真的 libandroid）
 #   libshim_mutex   - daemon 二次销毁 pthread_mutex 的补丁实现
 #   mm-qcamera-daemon - stock daemon + libshim_mutex 挂 DT_NEEDED
 #
-# 两个「原字节被改写」的 stock blob（都在 camera_blobs/，vendor 树里保持 stock）：
+# 三个「原字节被改写」的 stock blob（都在 camera_blobs/，vendor 树里保持 stock）：
 #   mm-qcamera-daemon               socket 目录 /data/misc/camera/ -> /data/vendor/qcam/
 #   libmmcamera2_sensor_modules.so  XML 目录 /system/etc/camera/ -> /vendor/etc/camera/
-#   后者的 vendor mk 声明已删除，避免与这里的 PRODUCT_COPY_FILES 撞同一目的地。
+#   libmmcamera2_stats_modules.so   DT_NEEDED 去掉 libgui.so、libandroid.so ->
+#                                   libcamshim.so（full Treble，见其 BLOBS.md）
+#   后两者的 vendor mk 声明已删除，避免与这里的 PRODUCT_COPY_FILES 撞同一目的地。
 #
 # 历史：libmmcamera2_q3a_core.so 曾经是打过 AWB 除零守卫的 2.11 补丁 blob
 # （sha1 3f33bb8c，见 git 历史与 work/front-cam-ov8856/patch_q3a_awb_guard.py）。
@@ -176,7 +179,8 @@ PRODUCT_PACKAGES += \
 
 PRODUCT_COPY_FILES += \
     device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon \
-    device/gree/msm8996-common/camera_blobs/libmmcamera2_sensor_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_sensor_modules.so
+    device/gree/msm8996-common/camera_blobs/libmmcamera2_sensor_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_sensor_modules.so \
+    device/gree/msm8996-common/camera_blobs/libmmcamera2_stats_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_stats_modules.so
 
 # CNE
 PRODUCT_PACKAGES += \
@@ -362,7 +366,14 @@ PRODUCT_PACKAGES += \
 # Power
 PRODUCT_PACKAGES += \
     android.hardware.power-service-qti \
-    vendor.qti.hardware.perf@1.0
+    vendor.qti.hardware.perf@1.0 \
+    vendor.qti.hardware.perf@1.0.vendor
+
+# 上面两条是两回事，不能省：interfaces/perf/1.0/Android.bp 里这个 hidl_interface
+# 是 system_ext_specific（默认变体装到 /system/system_ext）+ vendor_available
+# （vendor 变体存在，但要有人点名才会编）。full Treble 之后 [vendor] 看不到
+# /system/system_ext，而 vendor 侧的 libqti-perfd.so / libqti-perfd-client.so 和
+# vendor.qti.hardware.perf@1.0-service 都按 SONAME 依赖它，所以 vendor 变体必须装。
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/powerhint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.xml
@@ -439,9 +450,22 @@ PRODUCT_PACKAGES += \
     android.hardware.usb@1.0-service.basic
 
 # VNDK
+# Full Treble: build and install the current VNDK (core + same-process
+# libraries, plus com.android.vndk.current) instead of the pre-Treble
+# "vndk-sp" install routine in vndk/Android.mk that only existed for devices
+# without BOARD_VNDK_VERSION. build/make/core/main.mk also pulls vndk_package
+# in automatically once BOARD_VNDK_VERSION is set; keeping it explicit here
+# matches the leeco msm8996 tree and documents where the VNDK comes from.
 PRODUCT_PACKAGES += \
-    vndk-sp
+    vndk_package
 
+# Versioned VNDK copies for the stock blobs that dlopen() them by name
+# (DT_NEEDED is clean, so these only show up in the string table):
+#   slim_daemon                        -> sensorservice@1.0-v27
+#   vendor.qti.gnss@1.0_vendor.so      -> gnss@1.0-v27
+#   libwvhidl.so                       -> libprotobuf-cpp-lite-v28
+#   libsettings.so                     -> libprotobuf-cpp-full-v28
+#   system_ext/libdpmframework.so      -> libcutils-v29
 PRODUCT_COPY_FILES += \
     prebuilts/vndk/v27/arm64/arch-arm64-armv8-a/shared/vndk-core/android.frameworks.sensorservice@1.0.so:$(TARGET_COPY_OUT_VENDOR)/lib64/android.frameworks.sensorservice@1.0-v27.so \
     prebuilts/vndk/v27/arm64/arch-arm64-armv8-a/shared/vndk-core/android.hardware.gnss@1.0.so:$(TARGET_COPY_OUT_SYSTEM)/lib64/android.hardware.gnss@1.0-v27.so \
@@ -449,6 +473,53 @@ PRODUCT_COPY_FILES += \
     prebuilts/vndk/v28/arm64/arch-arm-armv8-a/shared/vndk-core/libprotobuf-cpp-lite.so:$(TARGET_COPY_OUT_VENDOR)/lib/libprotobuf-cpp-lite-v28.so \
     prebuilts/vndk/v28/arm64/arch-arm64-armv8-a/shared/vndk-core/libprotobuf-cpp-full.so:$(TARGET_COPY_OUT_VENDOR)/lib64/libprotobuf-cpp-full-v28.so \
     prebuilts/vndk/v29/arm64/arch-arm64-armv8-a/shared/vndk-sp/libcutils.so:$(TARGET_COPY_OUT_SYSTEM_EXT)/lib64/libcutils-v29.so
+
+# Treble - 只有 /system 里有、但 vendor blob 按 SONAME 依赖的库
+#
+# 前一版（无 BOARD_VNDK_VERSION）用的是 linkerconfig 的 legacy 配置：[vendor]
+# 进程的默认命名空间还能落到 /system/lib(64)，所以下面这些库从来没缺过。开了
+# full Treble 之后 [vendor] 只搜 /odm、/vendor 加 LLNDK/VNDK（也就是
+# /apex/com.android.vndk.v30 里的白名单），它们全部变成 "CANNOT LINK
+# EXECUTABLE ... not found"，对应进程直接起不来（netmgrd、cnd、gx_fpd、IMSFW、
+# bt、DRM、alarm、display.color、perf、wifidisplay 与 mm-qcamera-daemon）。
+#
+# 下面四个都是 vendor_available 的模块（libqti_vndfwk_detect 还兼 system_ext_specific），
+# 但平台上没有别的模块需要它们的 vendor 变体，所以 soong 从来没编过/装过 ——
+# 在这里显式点名 .vendor 就装出来了；libshim_binder 是本移植新增的桩（见下面）。
+#   libhidltransport / libhwbinder   R 里已经是空壳（符号并进 libhidlbase），
+#                                    这些 blob 只要 SONAME 能解析就够了。
+#                                    使用方：netmgrd、dpmQmiMgr、ATFWD-daemon、
+#                                    drm@1.1-service.widevine、alarm@1.0、
+#                                    display.color@1.0、mm-pp-dpps、slim_daemon、
+#                                    bluetooth@1.0-service-qti、perf@1.0、ims*
+#   libstdc++                        gx_fpd 与整个指纹栈（libfp_client、
+#                                    libfpalgorithm、libfphal、libfpservice、
+#                                    fingerprint.qcom.so）、libmmcamera_hdr_gb_lib
+#   libqti_vndfwk_detect             cnd。模块在
+#                                    hardware/qcom-caf/common/fwk-detect 里同时是
+#                                    system_ext_specific 与 vendor_available，
+#                                    所以 .vendor 变体存在
+PRODUCT_PACKAGES += \
+    libhidltransport.vendor \
+    libhwbinder.vendor \
+    libqti_vndfwk_detect.vendor \
+    libstdc++.vendor \
+    libshim_binder
+
+# Treble - 两个必须改字节的 vendor blob（放 treble_blobs/，vendor 树保持 stock）
+#
+#   gx_fpd          指纹 daemon（g0245d blob 集）。A6 的 libfpservice.so 要
+#                   android::checkCallingPermission()，A11 的 libbinder 里还有这个
+#                   API，但 **VNDK 版不导出**（/system/lib64 有、apex 里的 vndk 没有），
+#                   full Treble 之后 vendor 只链 vndk 那份 → cannot locate symbol。
+#                   补丁：DT_NEEDED += libshim_binder.so（shims/libshim_binder.cpp）。
+#   lib-dplmedia.so IMS RTP daemon 用。DT_NEEDED 里的 libmedia.so 是链接期带上的，
+#                   实测从它拿 0 个符号；libmedia 不在 LLNDK/VNDK，vendor 空间拿不到，
+#                   整条 libmedia 依赖对 IMS 没意义，直接删掉这条 DT_NEEDED。
+#   两者的 vendor mk 安装声明已删除，避免与本文件的 PRODUCT_COPY_FILES 撞目的地。
+PRODUCT_COPY_FILES += \
+    device/gree/msm8996-common/treble_blobs/gx_fpd:$(TARGET_COPY_OUT_VENDOR)/bin/gx_fpd \
+    device/gree/msm8996-common/treble_blobs/lib-dplmedia.so:$(TARGET_COPY_OUT_VENDOR)/lib64/lib-dplmedia.so
 
 # Vibrator
 PRODUCT_PACKAGES += \

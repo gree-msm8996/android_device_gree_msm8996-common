@@ -107,6 +107,48 @@ strings -a device/gree/msm8996-common/camera_blobs/libmmcamera2_sensor_modules.s
 
 ---
 
+## libmmcamera2_stats_modules.so
+
+最终文件：`libmmcamera2_stats_modules.so`，304808 B（字节数与 stock 完全相同），
+sha1 `1d47c5d7be3d007582d52a17131cf28602edc601`
+（stock 原版 sha1 `60cf525452f7450402333a26b2cca84e07141b18`）。
+
+来源：stock `system.img:/vendor/lib/libmmcamera2_stats_modules.so`。
+
+full Treble 之前这个模块是「能用」的：它的 `DT_NEEDED` 里有 `libgui.so` 和
+`libandroid.so`，两者都不在 `/vendor`，但老构建的 linkerconfig 是 legacy 配置，
+`[vendor]` 进程的默认命名空间还能落到 `/system/lib`。开了 `BOARD_VNDK_VERSION`
+之后 `[vendor]` 只搜 `/odm`、`/vendor` 加 LLNDK/VNDK，`mm-qcamera-daemon`
+一 `dlopen` 这个模块就拿到 `library "libgui.so" not found`，daemon 直接
+crash-loop，预览/拍照全灭（logcat 里 `CANNOT LINK EXECUTABLE
+"/vendor/bin/mm-qcamera-daemon"` 反复刷）。
+
+### 两个补丁
+
+1. **删掉 `libgui.so` 的 DT_NEEDED**（`patchelf --remove-needed libgui.so`）
+   实测这个模块对 libgui 的未定义符号需求是 **0 个**（只是链接期顺手带上的
+   SONAME），删掉不影响任何符号解析。
+
+2. **`libandroid.so` → `libcamshim.so`**（12 字节对 12 字节，只出现一次，
+   偏移 `0x48d0`，紧随 `libgui.so` 之后）
+   模块从这个库里要 15 个符号，全部是 Android 6 NDK 的
+   `ALooper_*` / `ASensor*` 一族，正好就是 `shims/camshim.cpp` 编出来的
+   `libcamshim.so` 导出的那套桩（返回 NULL / 0 / `ALOOPER_POLL_TIMEOUT`）。
+   代价：EIS 拿不到陀螺仪数据（本移植只有后摄，且 leeco 的 msm8996-common 树
+   对同族 blob 也是这么处理的）。
+
+### 验证
+
+```bash
+LC_ALL=C readelf -d device/gree/msm8996-common/camera_blobs/libmmcamera2_stats_modules.so \
+    | grep NEEDED
+# 不应出现 libgui.so；应出现 libcamshim.so
+```
+
+`patchelf --remove-needed` 只重写 dynamic 段，不动段布局，文件长度与 stock 一致。
+
+---
+
 ## 不再需要的补丁
 
 | 文件 | 曾经的补丁 | 为什么作废 |

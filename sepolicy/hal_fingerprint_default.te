@@ -1,6 +1,21 @@
 binder_call(hal_fingerprint_default, qfp-daemon)
 binder_use(hal_fingerprint_default)
 
+# full Treble 之后 gx_fpd / fingerprint.qcom.so 链的是 VNDK 版的 libbinder
+# （vendor 变体），它的 ProcessState 走 /dev/vndbinder 而不是 /dev/binder：
+# 以前 vendor 进程解析到 /system/lib64 的平台版 libbinder，走的是 /dev/binder。
+# 不放开这条，gx_fpd 起来就 SIGABRT（auditd: denied { read write } for
+# name="vndbinder" scontext=hal_fingerprint_default）。
+# public/domain.te 的 neverallow 只禁 coredomain 用 vndbinder，vendor 域本来就该用。
+vndbinder_use(hal_fingerprint_default)
+
+# gx_fpd 把 "goodix.fp" 注册到 vndservicemanager（见上面那条注释），libfp_client
+# 再去 find 它。A11 里 vndbinder 上的服务必须有专用类型（public/domain.te 的
+# neverallow 禁止挂 default_android_vndservice），映射见
+# service.te + vndservice_contexts。不放开 add 的话注册失败 → 服务对象为 null →
+# 算法线程 NotifyClients() 在 null this + 0x1d4 处 SIGSEGV。
+allow hal_fingerprint_default goodix_fp_service:service_manager { add find };
+
 # Allow hal_fingerprint_default to open firmware images
 r_dir_file(hal_fingerprint_default, firmware_file)
 

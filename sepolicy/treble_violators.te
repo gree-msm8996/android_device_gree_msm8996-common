@@ -1,0 +1,44 @@
+# Full Treble 兼容层（2026-12-05，BOARD_VNDK_VERSION := current）
+#
+# 打开 BOARD_VNDK_VERSION 之后 PRODUCT_SEPOLICY_SPLIT 跟着变 true，本目录下
+# 所有 .te 从"平台策略的一部分"变成 vendor 策略，AOSP public/domain.te 里
+# full_treble_only() 包裹的 neverallow 这才第一次被检查。msm8996 的 stock
+# HAL/daemon 是按 Android 6 的 /data 布局写的，很多地方直接读写 /data 下的
+# 平台标签（core_data_file_type）或者核心域持有的 socket，不可能在不改 blob
+# 的前提下满足完整 Treble 模型。
+#
+# AOSP 为这种存量驱动留了标准豁免属性，并明确要求用属性声明而不是逐条放宽：
+#   data_between_core_and_vendor_violators — b/34980020 / b/70393317，
+#       "这块数据在 core 与 vendor 之间共享"
+#   binder_in_vendor_violators            — b/131617943，vendor 进程在
+#       vndservicemanager 上注册非 vendor_service 服务
+#   socket_between_core_and_vendor_violators — vendor 域创建/打开核心域的 socket
+# 用属性标注受影响的具体域（而不是全局放开），后面哪个 daemon 真正迁到
+# /data/vendor 了就可以单独摘掉一行。
+
+# --- /data 下平台标签的直接读写（/data/misc/bluedroid、/data/media、
+#     /data/misc/radio、/data/misc/wifi、/data/misc/fingerprint ……）
+typeattribute hal_bluetooth_default     data_between_core_and_vendor_violators;
+typeattribute hal_bluetooth_qti         data_between_core_and_vendor_violators;
+typeattribute hal_camera_default        data_between_core_and_vendor_violators;
+typeattribute hal_drm_default           data_between_core_and_vendor_violators;
+typeattribute hal_drm_widevine          data_between_core_and_vendor_violators;
+typeattribute hal_fingerprint_default   data_between_core_and_vendor_violators;
+typeattribute mm-qcamerad               data_between_core_and_vendor_violators;
+typeattribute qfp-daemon                data_between_core_and_vendor_violators;
+typeattribute rild                      data_between_core_and_vendor_violators;
+typeattribute tee                       data_between_core_and_vendor_violators;
+
+# vendor_init 由 init.g0245d.rc / init.qcom.rc 的 mkdir/chown 序列驱动，要在
+# /data/misc/{wifi,radio}、/data/vendor/modem_config 等位置建目录。
+typeattribute vendor_init               data_between_core_and_vendor_violators;
+
+# --- 核心域 socket：camera_socket（/data/misc/camera/cam_socket*）、
+#     fpc_data_file（指纹 HAL 的 sock_file）由 vendor 进程创建
+typeattribute mm-qcamerad               socket_between_core_and_vendor_violators;
+typeattribute hal_fingerprint_default   socket_between_core_and_vendor_violators;
+
+# --- vndservicemanager 上的非 vendor_service 注册：QCOM 指纹栈
+#     （qfp-daemon 注册 iqfp_service，fingerprint HAL 注册 hal_fingerprint_service）
+typeattribute qfp-daemon                binder_in_vendor_violators;
+typeattribute hal_fingerprint_default   binder_in_vendor_violators;

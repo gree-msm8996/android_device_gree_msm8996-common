@@ -196,6 +196,23 @@ include device/qcom/sepolicy-legacy-um/SEPolicy.mk
 
 BOARD_SEPOLICY_DIRS += $(VENDOR_PATH)/sepolicy
 
+# Treble
+# Full Treble (as on the leeco msm8996-common tree): the vendor partition is a
+# self-contained image that only talks to the framework through LLNDK/VNDK and
+# HIDL/AIDL, so BOARD_VNDK_VERSION has to be set. BOARD_VNDK_VERSION also makes
+# the build install the current VNDK (vndk_package, see msm8996.mk) and enables
+# the product/vendor sepolicy split, which is why BOARD_SEPOLICY_DIRS (see
+# "# SELinux" above) is read as *vendor* policy: device/qcom/sepolicy-legacy-um
+# already provides the matching BOARD_PLAT_PUBLIC_SEPOLICY_DIR /
+# BOARD_PLAT_PRIVATE_SEPOLICY_DIR, and system/sepolicy/Android.mk folds
+# BOARD_SEPOLICY_DIRS into BOARD_VENDOR_SEPOLICY_DIRS.
+# BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED (see "# Properties") is a hard
+# requirement of the full-Treble configuration as well.
+BOARD_VNDK_VERSION := current
+PRODUCT_FULL_TREBLE_OVERRIDE := true
+PRODUCT_VENDOR_MOVE_ENABLED := true
+TARGET_COPY_OUT_VENDOR := vendor
+
 # Vendor init
 TARGET_INIT_VENDOR_LIB := //$(VENDOR_PATH):libinit.gree_8996
 TARGET_RECOVERY_DEVICE_MODULES := libinit.gree_8996

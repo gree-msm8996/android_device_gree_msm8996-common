@@ -5,11 +5,21 @@ cc_library {
     vendor: true
 }
 
-/* DT_NEEDED of the LeEco libmmcamera2_stats_modules.so - see camshim.cpp. */
+/* DT_NEEDED of libmmcamera2_stats_modules.so - see camshim.cpp. */
 cc_library_shared {
     name: "libcamshim",
     srcs: ["camshim.cpp"],
     cflags: ["-Wall", "-Wextra", "-Werror"],
     vendor: true,
     compile_multilib: "32",
+}
+
+/* DT_NEEDED of gx_fpd - see libshim_binder.cpp (checkCallingPermission, gone
+ * from the VNDK build of libbinder). 64-bit only: the fingerprint stack is. */
+cc_library_shared {
+    name: "libshim_binder",
+    srcs: ["libshim_binder.cpp"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    vendor: true,
+    compile_multilib: "64",
 }
