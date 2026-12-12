@@ -364,8 +364,13 @@ PRODUCT_PACKAGES += \
     libstagefrighthw
 
 # Power
+#
+# android.hardware.power-service-qti（vendor/qcom/opensource/power）已换成
+# vendor/gree/msm8996-common/power-libperfmgr 里的 libperfmgr 实现：前者的
+# 全部提示都转给 QTI perfd（vendor.qti.hardware.perf@1.0），那是 HMP 时代的
+# boost 通路，内核改跑 EAS + schedutil 之后它已经不再影响调度。
+# 新模块的 PRODUCT_PACKAGES 在 msm8996-common-vendor.mk（blob 树）里。
 PRODUCT_PACKAGES += \
-    android.hardware.power-service-qti \
     vendor.qti.hardware.perf@1.0 \
     vendor.qti.hardware.perf@1.0.vendor
 
@@ -375,6 +380,8 @@ PRODUCT_PACKAGES += \
 # /system/system_ext，而 vendor 侧的 libqti-perfd.so / libqti-perfd-client.so 和
 # vendor.qti.hardware.perf@1.0-service 都按 SONAME 依赖它，所以 vendor 变体必须装。
 
+# QTI perf 的 hint 表：现在没有消费方了（power HAL 不再走 perfd），但 libqti-perfd.so
+# 仍会按这个名字读配置，留着以免它刷 error 日志。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/powerhint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.xml
 

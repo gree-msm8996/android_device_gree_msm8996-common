@@ -106,9 +106,11 @@ void QCameraPerfLock::lock_init()
     property_get("persist.camera.perflock.enable", value, "1");
     mPerfLockEnable = atoi(value);
 #ifdef HAS_MULTIMEDIA_HINTS
-    if (hw_get_module(POWER_HARDWARE_MODULE_ID, (const hw_module_t **)&m_pPowerModule)) {
-        LOGE("%s module not found", POWER_HARDWARE_MODULE_ID);
+    mPowerHal = android::hardware::power::V1_0::IPower::getService();
+    if (mPowerHal == nullptr) {
+        LOGE("android.hardware.power HAL not found, power hints disabled");
     }
+    mPowerHal_1_2 = android::hardware::power::V1_2::IPower::castFrom(mPowerHal);
 #endif
 
     if (mPerfLockEnable) {
@@ -445,12 +447,48 @@ int32_t QCameraPerfLock::lock_rel()
 void QCameraPerfLock::powerHintInternal(power_hint_t hint, bool enable)
 {
 #ifdef HAS_MULTIMEDIA_HINTS
-    if (m_pPowerModule != NULL) {
-        if (enable == true) {
-            m_pPowerModule->powerHint(m_pPowerModule, hint, (void *)"state=1");
-        } else {
-            m_pPowerModule->powerHint(m_pPowerModule, hint, (void *)"state=0");
+    // data > 0 = enable, data == 0 = disable（HIDL 1.0 powerHint 语义）
+    int32_t data = enable ? 1 : 0;
+    namespace v1_0 = android::hardware::power::V1_0;
+    namespace v1_2 = android::hardware::power::V1_2;
+
+    auto hint_1_0 = [&](v1_0::PowerHint h) {
+        if (mPowerHal != nullptr &&
+            !mPowerHal->powerHint(h, data).isOk()) {
+            LOGE("powerHint transaction failed");
         }
+    };
+    auto hint_1_2 = [&](v1_2::PowerHint h) {
+        if (mPowerHal_1_2 != nullptr &&
+            !mPowerHal_1_2->powerHintAsync_1_2(h, data).isOk()) {
+            LOGE("powerHintAsync_1_2 transaction failed");
+        }
+    };
+
+    switch (hint) {
+        // 录制/编码期间抬 CPU 下限
+        case POWER_HINT_VIDEO_ENCODE:
+            hint_1_0(v1_0::PowerHint::VIDEO_ENCODE);
+            break;
+        // CAF 扩展：预览期间保持算力，映射到 @1.2 CAMERA_STREAMING
+        case POWER_HINT_CAM_PREVIEW:
+            hint_1_2(v1_2::PowerHint::CAMERA_STREAMING);
+            break;
+        case POWER_HINT_SUSTAINED_PERFORMANCE:
+            hint_1_0(v1_0::PowerHint::SUSTAINED_PERFORMANCE);
+            break;
+        case POWER_HINT_INTERACTION:
+            hint_1_0(v1_0::PowerHint::INTERACTION);
+            break;
+        case POWER_HINT_LAUNCH:
+            hint_1_0(v1_0::PowerHint::LAUNCH);
+            break;
+        case POWER_HINT_LOW_POWER:
+            hint_1_0(v1_0::PowerHint::LOW_POWER);
+            break;
+        default:
+            LOGD("unsupported power hint %d", hint);
+            return;
     }
 #endif
 }

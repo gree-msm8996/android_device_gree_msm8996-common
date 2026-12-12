@@ -5,3 +5,8 @@ allow hal_camera_default camera_data_file:sock_file write;
 # mm-camera daemon.  Those nodes are labelled sysfs_leds in file_contexts.
 allow hal_camera_default sysfs_leds:dir search;
 allow hal_camera_default sysfs_leds:file rw_file_perms;
+
+# EAS 适配（对照 leeco commit 14d866eb）：QCameraPerf 现在直接调 HIDL
+# android.hardware.power@1.0/1.2::IPower（powerhint 走 hal_power_default 域里的
+# libperfmgr 服务），需要 hwservice find + binder_call。
+hal_client_domain(hal_camera_default, hal_power)

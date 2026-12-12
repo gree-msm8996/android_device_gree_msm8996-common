@@ -116,6 +116,9 @@ LOCAL_C_INCLUDES += \
 LOCAL_SHARED_LIBRARIES := liblog libhardware libutils libcutils libdl libsync
 LOCAL_SHARED_LIBRARIES += libmmcamera_interface libmmjpeg_interface libui libcamera_metadata
 LOCAL_SHARED_LIBRARIES += libqdMetaData libqservice libbinder
+# EAS 适配：QCameraPerf 直接调 HIDL power HAL（不再走 legacy power.default.so），
+# 两个库都是 VNDK（apex com.android.vndk.v30 的 vendor 变体），可被 vendor 模块链接。
+LOCAL_SHARED_LIBRARIES += android.hardware.power@1.0 android.hardware.power@1.2 libhidlbase
 ifeq ($(USE_DISPLAY_SERVICE),true)
 LOCAL_SHARED_LIBRARIES += android.frameworks.displayservice@1.0 android.hidl.base@1.0 libhidlbase
 endif

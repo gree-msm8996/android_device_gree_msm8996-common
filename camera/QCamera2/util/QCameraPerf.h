@@ -33,12 +33,21 @@
 #include <dlfcn.h>
 #include <utils/Mutex.h>
 #include <utils/List.h>
+#include <utils/StrongPointer.h>
 #include <hardware/power.h>
 
+// EAS 适配（对照 leeco commit 14d866eb "camera: fix powerHAL usage for HAL1"）：
+// power hints 不再走 legacy power.default.so（AOSP 默认模块对 hint 全部 no-op），
+// 改为直接调 power HAL 服务（HIDL android.hardware.power@1.0/1.2，即
+// vendor/gree/msm8996-common/power-libperfmgr 的 HIDL 半边）。
+// 这里的 CAF 扩展 hint（POWER_HINT_CAM_PREVIEW）没有对应的 HIDL 1.0 枚举，
+// powerHintInternal 里映射到 @1.2 的 CAMERA_STREAMING。
+#include <android/hardware/power/1.0/IPower.h>
+#include <android/hardware/power/1.2/IPower.h>
+
 // POWER_HINT_CAM_PREVIEW 是 CAF 在 power.h 里加的扩展项，AOSP 头里没有。
-// 本 ROM 的 power HAL（vendor/qcom/opensource/power/power-8996.c）的 powerHint
-// 只 switch AOSP 那几项，这个值会落到 default 分支，等价于无操作；
-// 这里补上 CAF 的取值只为让 LA.HB 源码按原意编译，不改变运行期行为。
+// 这里补上 CAF 的取值只为让 LA.HB 源码按原意编译；运行期由
+// powerHintInternal 映射成 HIDL @1.2 CAMERA_STREAMING。
 #ifndef POWER_HINT_CAM_PREVIEW
 #define POWER_HINT_CAM_PREVIEW ((power_hint_t)0x00000E00)
 #endif
@@ -85,7 +94,9 @@ private:
     Mutex           mLock;
     int32_t         mPerfLockHandle;        // Performance lock library handle
     int32_t         mPerfLockHandleTimed;   // Performance lock library handle
-    power_module_t *m_pPowerModule;         // power module Handle
+    // HIDL power HAL（@1.2 服务端向下兼容 @1.0 客户端）
+    android::sp<android::hardware::power::V1_0::IPower> mPowerHal;
+    android::sp<android::hardware::power::V1_2::IPower> mPowerHal_1_2;
     power_hint_t    mCurrentPowerHint;
     bool            mCurrentPowerHintEnable;
     uint32_t        mTimerSet;

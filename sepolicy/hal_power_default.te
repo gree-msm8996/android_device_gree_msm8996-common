@@ -1,3 +1,17 @@
 # Allow writing to files in /proc/touchpanel
 allow hal_power_default proc_touchpanel:dir search;
 allow hal_power_default proc_touchpanel:file rw_file_perms;
+
+# --- libperfmgr 版 power HAL ---------------------------------------------
+# 新 HAL（vendor/gree/msm8996-common/power-libperfmgr）不再把提示转给 QTI
+# perfd，而是自己按 /vendor/etc/powerhint.json 写 sysfs。domain.te 里只有
+# r_dir_file(domain, sysfs_devices_system_cpu)，即读可以、写不行；boost 要
+# 改 scaling_{min,max}_freq，必须单独放行。
+allow hal_power_default sysfs_devices_system_cpu:dir r_dir_perms;
+allow hal_power_default sysfs_devices_system_cpu:file rw_file_perms;
+
+# 注：/dev/stune/*/schedtune.boost 是 cgroup 类型、root:root 0644，节点也
+# 不在上面这份 hint 表里（schedtune.boost 由 init.g0245d.rc 静态写成 15）。
+# 将来若把 schedtune 挪进 powerhint.json，需要同时改成 user root 并补：
+#   allow hal_power_default cgroup:dir r_dir_perms;
+#   allow hal_power_default cgroup:file rw_file_perms;
