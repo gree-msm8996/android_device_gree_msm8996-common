@@ -44,12 +44,18 @@ type flyme_meizu_service, service_manager_type;
 typeattribute flyme_meizu_service app_api_service;
 
 # --- IFlymeHipsService -------------------------------------------------------
-# every app may look it up; only system_server may register it
+# Every app domain must be able to look it up: DecorView.calculateNavigationBarColor()
+# calls FlymeHipsServiceManager.isInPasswordMode() while every window is being
+# created, and ServiceManager.getService("hips_service") returns null when the
+# find() is denied -- which NPEs the window creation and takes the caller with
+# it.  permissioncontroller_app (Meizu's "new permission" review UI), mediaprovider,
+# systemui and shared_relro were missing from the old per-domain list, so Gallery /
+# SoundRecorder / every first-run permission review died with
+#   NullPointerException: ... meizu.hips.IFlymeHipsService.isInPasswordMode()
+# Grant the whole appdomain instead; only system_server may register it.
+typeattribute flyme_hips_service app_api_service;
 allow system_server flyme_hips_service:service_manager { add find };
-allow untrusted_app_all flyme_hips_service:service_manager find;
-allow priv_app flyme_hips_service:service_manager find;
-allow platform_app flyme_hips_service:service_manager find;
-allow system_app flyme_hips_service:service_manager find;
+allow { appdomain -isolated_app } flyme_hips_service:service_manager find;
 
 # --- the remaining Flyme vendor services -------------------------------------
 allow system_server flyme_meizu_service:service_manager { add find };
