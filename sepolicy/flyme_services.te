@@ -34,6 +34,15 @@
 type flyme_hips_service, service_manager_type;
 type flyme_meizu_service, service_manager_type;
 
+# flyme_meizu_service is looked up by every app (see below), including the
+# vendor app domains Lineage's qcom sepolicy defines (timeservice_app,
+# ustaservice_app, vendor_location_app, ...).  Those are appdomain but not
+# coredomain, and domain.te:652 forbids them from find()ing any
+# service_manager_type outside app_api_service.  Marking the type
+# app_api_service is exactly the "stable public service" statement that
+# neverallow asks for; without it the build dies in sepolicy_neverallows.
+typeattribute flyme_meizu_service app_api_service;
+
 # --- IFlymeHipsService -------------------------------------------------------
 # every app may look it up; only system_server may register it
 allow system_server flyme_hips_service:service_manager { add find };
@@ -47,7 +56,11 @@ allow system_server flyme_meizu_service:service_manager { add find };
 allow platform_app flyme_meizu_service:service_manager { add find };
 allow system_app flyme_meizu_service:service_manager { add find };
 allow traceur_app flyme_meizu_service:service_manager { add find };
-allow appdomain flyme_meizu_service:service_manager find;
+# Every app domain may look the service up -- but isolated_app is excluded:
+# private/isolated_app.te:102 allows it to find() only activity, display and
+# webviewupdate, and there is no legal way around that.  WebView renderers
+# never talk to a Flyme service, so the carve-out is behaviourally empty.
+allow { appdomain -isolated_app } flyme_meizu_service:service_manager find;
 
 # --- carrier / thermal data statistics socket --------------------------------
 # thermal-engine and DPM publish vendor_dpmtcm_socket; radio writes to it.
