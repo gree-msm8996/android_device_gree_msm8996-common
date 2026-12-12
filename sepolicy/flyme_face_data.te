@@ -1,0 +1,45 @@
+# Flyme 9 port (G0245D): the FaceRecognition template store.
+#
+# Flyme's own init.rc creates the directory at post-fs-data:
+#
+#     on post-fs-data
+#         mkdir /data/misc/facedata 0775 system system   # init.rc:838
+#
+# and then com.meizu.facerecognition (runs as system_app) writes its templates
+# to /data/misc/facedata/0/facemetadata/.
+#
+# A clean flash erased /data, and the directory never came back:
+#
+#     init: Command 'mkdir /data/misc/facedata 0775 system system'
+#           action=post-fs-data (/system/etc/init/hw/init.rc:838) failed:
+#           Permission denied
+#     avc: denied { create } for comm="init" name="facedata"
+#          scontext=u:r:init:s0 tcontext=u:object_r:system_app_data_file:s0
+#          tclass=dir permissive=0
+#
+# The previous hand patch labelled the path system_app_data_file, and
+# public/init.te deliberately excludes that type from init's generic
+# "mkdir from init.rc" grant (it is app private data).  So init could no
+# longer create it, FaceAuthManager.initHandler() got a missing path, and
+# face enrollment failed with no further trace.
+#
+# Give the store its own type instead of borrowing an app-private one.  Being
+# a plain file_type/data_file_type, init's generic grant covers its mkdir;
+# system_app gets the read/write it needs for the templates.
+#
+# The matching file_contexts line lives on the system partition
+# (/system/etc/selinux/plat_file_contexts):
+#
+#     /data/misc/facedata(/.*)? u:object_r:flyme_face_data_file:s0
+
+type flyme_face_data_file, file_type, data_file_type;
+
+# created by init from init.rc before the FaceRecognition app starts
+allow init flyme_face_data_file:dir { create search getattr open read setattr ioctl };
+
+# the app owns the store: /data/misc/facedata/0/facemetadata/<templates>
+# (regular files and directory levels only -- sock_file/fifo_file here would
+#  trip domain.te:778, and the SDK writes none of those)
+allow system_app flyme_face_data_file:dir create_dir_perms;
+allow system_app flyme_face_data_file:file create_file_perms;
+allow system_app flyme_face_data_file:lnk_file rw_file_perms;
