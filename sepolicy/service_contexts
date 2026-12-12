@@ -1,0 +1,48 @@
+# Flyme 9 port (G0245D): service_contexts entries for the Flyme system services.
+#
+# The Flyme 9 system image publishes a set of binder services that do not exist
+# upstream.  Without a label they all resolve to the '*' catch-all
+# (default_android_service) and system_server / system_app  find()  is denied,
+# which is what produced the "Can't find ..._server" storm and the hips NPE at
+# boot.
+#
+# This file is read as *vendor* service_contexts (BOARD_SEPOLICY_DIRS is folded
+# into BOARD_VENDOR_SEPOLICY_DIRS), which is the right place because the types
+# are declared in flyme_services.te on the same partition.
+#
+# Services that already have a suitable upstream type reuse it on purpose --
+# changing e.g. flyme_statusbar away from lowpan_service would only invalidate
+# rules that were tuned against it.
+
+# --- Flyme vendor services (own types) ---------------------------------------
+EMS                                     u:object_r:flyme_meizu_service:s0
+activity_ext                            u:object_r:flyme_meizu_service:s0
+device_control                          u:object_r:flyme_meizu_service:s0
+flyme_wallpaper                         u:object_r:flyme_meizu_service:s0
+pps_server                              u:object_r:flyme_meizu_service:s0
+access_control                          u:object_r:flyme_meizu_service:s0
+gesture_manager                         u:object_r:flyme_meizu_service:s0
+window_ext                              u:object_r:flyme_meizu_service:s0
+face_recognition_server                 u:object_r:flyme_meizu_service:s0
+dcm_service                             u:object_r:flyme_meizu_service:s0
+flyme_novccusagestats                   u:object_r:flyme_meizu_service:s0
+
+# IFlymeHipsService: looked up by every app (see flyme_services.te)
+hips_service                            u:object_r:flyme_hips_service:s0
+
+# --- Flyme services mapped onto existing upstream types ---------------------
+alphame_server                          u:object_r:lowpan_service:s0
+flyme_packagemanager                    u:object_r:lowpan_service:s0
+flyme_permission                        u:object_r:lowpan_service:s0
+flyme_statusbar                         u:object_r:lowpan_service:s0
+flyme_theme_service                     u:object_r:lowpan_service:s0
+device_states                           u:object_r:app_prediction_service:s0
+meizu.camera                            u:object_r:cameraserver_service:s0
+phone_ext                               u:object_r:radio_service:s0
+
+# --- VoLTE (Telecom) --------------------------------------------------------
+# MzInCallAdapter publishes "call_adapter" from
+# com.android.server.telecom; unlabelled it resolves to the '*' catch-all and
+# ServiceManager.addService() throws SecurityException, which leaves every call
+# stuck in CONNECTING.  telecom_service is the upstream type for exactly this.
+call_adapter                            u:object_r:telecom_service:s0

@@ -1,0 +1,56 @@
+# Flyme 9 port (G0245D): service_manager types for the Flyme vendor services.
+#
+# The Flyme 9 system image registers a group of binder services that AOSP knows
+# nothing about -- EMS, hips_service, dcm_service, face_recognition_server,
+# pps_server, access_control, window_ext, ... .  Without a dedicated type they
+# fall through to the '*' catch-all in service_contexts and end up as
+# default_android_service, so system_server / system_app  find()  is denied and
+# the log is full of
+#
+#     Can't find <name>_server
+#
+# and Flyme's own services (EMS, hips, dcm) never come up.
+#
+# Two types are enough:
+#   flyme_meizu_service -- everything listed in sepolicy/service_contexts below
+#   flyme_hips_service  -- IFlymeHipsService; must be findable by *every* app,
+#                          otherwise the camera and Settings crash with NPE
+#                          (MzCamera/hips handshake at startup).
+#
+# HISTORY: these rules were originally patched straight into the merged
+# plat_sepolicy.cil of the built image and then recompiled on-device with
+#     secilc -m -M true -G -c 30 -N plat_sepolicy.cil ... -o precompiled_sepolicy
+# which is why the shipped vendor.img carries a hand-made
+# /vendor/etc/selinux/precompiled_sepolicy.  They are reproduced here as .te
+# source so that a clean build regenerates byte-for-byte equivalent policy and
+# the manual secilc step is no longer needed.
+#
+# BOARD_SEPOLICY_DIRS is folded into BOARD_VENDOR_SEPOLICY_DIRS (see
+# BoardConfigCommon.mk, "# Treble"), so this file is compiled as *vendor*
+# policy: referencing vendor_dpmtcm_socket below is legal, and all plat side
+# types used here (system_server, appdomain, untrusted_app_all, priv_app,
+# platform_app, system_app, traceur_app, radio) are public.
+
+type flyme_hips_service, service_manager_type;
+type flyme_meizu_service, service_manager_type;
+
+# --- IFlymeHipsService -------------------------------------------------------
+# every app may look it up; only system_server may register it
+allow system_server flyme_hips_service:service_manager { add find };
+allow untrusted_app_all flyme_hips_service:service_manager find;
+allow priv_app flyme_hips_service:service_manager find;
+allow platform_app flyme_hips_service:service_manager find;
+allow system_app flyme_hips_service:service_manager find;
+
+# --- the remaining Flyme vendor services -------------------------------------
+allow system_server flyme_meizu_service:service_manager { add find };
+allow platform_app flyme_meizu_service:service_manager { add find };
+allow system_app flyme_meizu_service:service_manager { add find };
+allow traceur_app flyme_meizu_service:service_manager { add find };
+allow appdomain flyme_meizu_service:service_manager find;
+
+# --- carrier / thermal data statistics socket --------------------------------
+# thermal-engine and DPM publish vendor_dpmtcm_socket; radio writes to it.
+# Denying it is harmless for voice/data (verified: radio keeps working), but the
+# write is what the Flyme telephony stack expects, so grant it.
+allow radio vendor_dpmtcm_socket:sock_file write;
