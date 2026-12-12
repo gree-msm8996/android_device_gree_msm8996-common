@@ -1,0 +1,44 @@
+//
+// libperfmgr — vendor-local copy.
+//
+// Source: AOSP hardware/google/pixel/power-libperfmgr/libperfmgr (Apache-2.0).
+// It is copied here instead of linked from hardware/google/pixel because that
+// directory is its own Soong namespace (hardware/google/pixel/Android.bp) and
+// the vendor/gree namespace cannot read it.  Keeping the copy vendor-local also
+// means the power HAL can be built from this tree alone.
+//
+// Only the library source is kept (no tests / tools / TEST_MAPPING).
+//
+
+cc_defaults {
+    name: "libperfmgr_g0245d_defaults",
+    local_include_dirs: ["include"],
+    export_include_dirs: ["include"],
+    shared_libs: [
+        "libbase",
+        "libcutils",
+        "libutils",
+    ],
+    static_libs: [
+        "libjsoncpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
+
+cc_library {
+    name: "libperfmgr",
+    owner: "gree",
+    defaults: ["libperfmgr_g0245d_defaults"],
+    vendor: true,
+    srcs: [
+        "RequestGroup.cc",
+        "Node.cc",
+        "FileNode.cc",
+        "PropertyNode.cc",
+        "NodeLooperThread.cc",
+        "HintManager.cc",
+    ],
+}

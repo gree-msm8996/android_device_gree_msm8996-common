@@ -1,0 +1,58 @@
+//
+// G0245D (LeEco Max2 / msm8996) power HAL backed by libperfmgr.
+//
+// Replaces vendor/qcom/opensource/power's android.hardware.power-service-qti:
+// that one forwards every hint to QTI's perfd (vendor.qti.hardware.perf@1.0)
+// which is HMP-era and does nothing useful now that the kernel runs CAF EAS +
+// schedutil.  libperfmgr instead applies hints by writing the nodes listed in
+// /vendor/etc/powerhint.json, so the whole boost path is visible and editable
+// without touching proprietary blobs.
+//
+
+cc_binary {
+    name: "android.hardware.power-service.g0245d-libperfmgr",
+    owner: "gree",
+
+    vendor: true,
+    relative_install_path: "hw",
+
+    init_rc: ["android.hardware.power-service.g0245d-libperfmgr.rc"],
+    // 注意文件名不能叫 power.xml：vendor/qcom/opensource/power 模块的
+    // LOCAL_VINTF_FRAGMENTS 也叫 power.xml，两者会抢同一个安装路径
+    // out/.../vendor/etc/vintf/manifest/power.xml（kati 直接报
+    // "overriding commands for target"）。
+    vintf_fragments: ["android.hardware.power-service.g0245d-libperfmgr.xml"],
+
+    srcs: [
+        "Power.cpp",
+        "PowerHidl.cpp",
+        "main.cpp",
+    ],
+
+    cppflags: [
+        "-Wall",
+        "-Wno-unused-parameter",
+    ],
+
+    shared_libs: [
+        "android.hardware.power-ndk_platform",
+        "android.hardware.power@1.0",
+        "android.hardware.power@1.1",
+        "android.hardware.power@1.2",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+
+    // libperfmgr + libjsoncpp are linked statically: the hint engine then has
+    // no runtime dependency of its own inside /vendor/lib64.
+    // libjsoncpp 必须在这里再写一遍：静态库的 static_libs 不会传递到最终链接
+    // （只写在 libperfmgr/Android.bp 里会报 Json::Value 符号未定义）。
+    static_libs: [
+        "libperfmgr",
+        "libjsoncpp",
+    ],
+}

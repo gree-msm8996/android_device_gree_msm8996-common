@@ -366,10 +366,17 @@ PRODUCT_PACKAGES += \
 # Power
 #
 # android.hardware.power-service-qti（vendor/qcom/opensource/power）已换成
-# vendor/gree/msm8996-common/power-libperfmgr 里的 libperfmgr 实现：前者的
-# 全部提示都转给 QTI perfd（vendor.qti.hardware.perf@1.0），那是 HMP 时代的
-# boost 通路，内核改跑 EAS + schedutil 之后它已经不再影响调度。
-# 新模块的 PRODUCT_PACKAGES 在 msm8996-common-vendor.mk（blob 树）里。
+# power-libperfmgr/（本目录，libperfmgr 实现，源码在 device 树）里的
+# AIDL+HIDL 双注册实现：前者的全部提示都转给 QTI perfd
+# （vendor.qti.hardware.perf@1.0），那是 HMP 时代的 boost 通路，内核改跑
+# EAS + schedutil 之后它已经不再影响调度。
+PRODUCT_PACKAGES += \
+    android.hardware.power-service.g0245d-libperfmgr
+
+# 二进制装到 /vendor/bin/hw，hint 表装到 /vendor/etc/powerhint.json，
+# rc / vintf 片段由模块的 init_rc / vintf_fragments 自动安装。
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/power-libperfmgr/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json
 PRODUCT_PACKAGES += \
     vendor.qti.hardware.perf@1.0 \
     vendor.qti.hardware.perf@1.0.vendor
