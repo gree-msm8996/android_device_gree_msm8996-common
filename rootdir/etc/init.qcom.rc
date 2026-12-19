@@ -414,10 +414,9 @@ service time_daemon /vendor/bin/time_daemon
     writepid /dev/cpuset/system-background/tasks
 
 # Start camera server as daemon
-# GREE/G0245D: disabled — device/gree/g0245d/rootdir/etc/init.g0245d.rc
-# defines its own `mm-qcamera-daemon` service (with the libshim_mutex.so
-# LD_PRELOAD); the daemon binary is single-instance and this duplicate
-# would exit(0) in a restart loop.
+# GREE: disabled — each model's init.g0xxx.rc defines its own
+# `mm-qcamera-daemon` service (with model-specific env/groups); the daemon
+# binary is single-instance and this duplicate would exit(0) in a restart loop.
 service qcamerasvr /vendor/bin/mm-qcamera-daemon
     class late_start
     user camera

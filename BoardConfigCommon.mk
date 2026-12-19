@@ -95,9 +95,9 @@ QCOM_BT_USE_BTNV := true
 # Camera
 # HAL (camera.msm8996 + libmmcamera_interface + libmmjpeg_interface) 由源码编译，
 # 源码在 device/gree/msm8996-common/camera/（CAF LA.HB.1.3.1 + MAX_ZOOMS_CNT=61），
-# 已按 stock G0245D blob 的 ABI 校准。
-# daemon 与它 dlopen 的模块用 stock（camera_blobs/ + vendor/gree），
-# 详见 camera_blobs/BLOBS.md。
+# 已按 Gree stock G0245D blob 的 ABI 校准（G0215D 同为 mm-camera 2.2.0）。
+# daemon 与它 dlopen 的平台模块用各机型 stock 补丁版：
+# device/gree/<model>/camera_blobs/ + vendor/gree/<model>，详见各机型 BLOBS.md。
 BOARD_QTI_CAMERA_32BIT_ONLY := true
 TARGET_PROCESS_SDK_VERSION_OVERRIDE += \
     /vendor/bin/mm-qcamera-daemon=26

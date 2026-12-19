@@ -115,10 +115,10 @@ vendor/lib64/vendor.qti.hardware.fm@1.0_vendor.so
 #                                DT_NEEDED of libmmcamera2_stats_modules.so)
 #   libshim_mutex.so          <- camera_shims/libshim_mutex.c (first DT_NEEDED
 #                                of the daemon)
-#   mm-qcamera-daemon         <- camera_blobs/ (patched, see its BLOBS.md)
+#   mm-qcamera-daemon         <- device/gree/<model>/camera_blobs/ (patched)
 #
 # The per-sensor half (sensor lib, chromatix, actuator, eeprom, flash, XML) is
-# CMOS-specific and lives in device/gree/g0245d/proprietary-files.txt.
+# CMOS-specific and lives in vendor/gree/<model>/proprietary (机型 proprietary-files.txt).
 
 # Camera - platform modules
 vendor/lib/libmm-qcamera.so|5b5188d546a27fcf0c4bfc90887d4466465eceee
@@ -133,9 +133,10 @@ vendor/lib/libmmcamera2_mct.so|1c6a8f381ab9bb36cbaf59653c1ef7ce5970c066
 vendor/lib/libmmcamera2_pp_buf_mgr.so|8e854554d65c52fe273a3e60c03a380c1d5d59b3
 vendor/lib/libmmcamera2_pproc_modules.so|f226baad20a64662b5a9fb96ccfe3050e02c86d3
 # 注：libmmcamera2_sensor_modules.so 与 libmmcamera2_stats_modules.so 在 vendor mk
-# 里的安装声明已删除 —— 实际装的是 camera_blobs/ 里打过补丁的同名 blob，由
-# msm8996.mk 的 PRODUCT_COPY_FILES 覆盖；两处指向同一目的地会撞车。这里保留的
-# sha1 仍指 vendor 树里那份 stock 字节，用于核对。
+# 里的安装声明已删除 —— 实际装的是各机型 device/gree/<model>/camera_blobs/ 里
+# 打过补丁的同名 blob（由机型 device.mk 的 PRODUCT_COPY_FILES 安装）；两处指向
+# 同一目的地会撞车。这里保留的 sha1 仍指 common vendor 树里那份 stock 字节，仅作
+# 平台基线记录。
 vendor/lib/libmmcamera2_sensor_modules.so|656693cac4fd4cdde68894d626f3c7a2305323b4
 vendor/lib/libmmcamera2_stats_algorithm.so|ad2b46a62e5416efad12a931da8b04d36a7dc111
 vendor/lib/libmmcamera2_stats_modules.so|60cf525452f7450402333a26b2cca84e07141b18
@@ -255,7 +256,7 @@ vendor/etc/cne/wqeclient/VZW/VZW_profile3.xml|9b123d81c9b8991499cda33b0706810e0c
 vendor/etc/cne/wqeclient/VZW/VZW_profile4.xml|ff91feb5060a6df07e3e4d9bc99ae58bccad7649
 vendor/etc/cne/wqeclient/VZW/VZW_profile5.xml|f76c894f3c6d5b6ed35113a088dc3174c900501b
 vendor/etc/cne/wqeclient/VZW/VZW_profile6.xml|14d136e7fcc682311757d3edc0b9d3eaeba11815
-vendor/etc/init/cnd.rc|ff205cff8e00ec6805fd1e19f3ca6ff86700cbb6
+vendor/etc/init/cnd.rc|64b47a7d816ca4ef4803def387d331c6f1df8da4
 vendor/lib64/libcacertclient.so|daa1332db3b07eb75350dee833628bd248d9f03e
 # CNE - from leeco msm8996-common (G0215D). The whole CNE/QMI/data stack is
 # one ABI generation and must be kept together: libcne.so imports
@@ -305,7 +306,7 @@ vendor/lib64/vendor.qti.latency@2.0.so|0144eec541989f450695ec8cbdd595df4009fe1a
 -system_ext/lib64/libdpmtcm.so:system_ext/lib64/libdpmtcm.so|a98ab3c419ebe49c6f3351ef4fa64ebda65d0e7d
 -system_ext/priv-app/dpmserviceapp/dpmserviceapp.apk:system_ext/priv-app/dpmserviceapp/dpmserviceapp.apk|9fd873c5330c03c62dfdeb6540b5984588295319
 vendor/bin/dpmQmiMgr|a43829d478ebc243b5f7307b44aa501a7a3c8211
-vendor/etc/init/dpmQmiMgr.rc|67569302d3a8828a9118c835e5b69c51b0c8ac68
+vendor/etc/init/dpmQmiMgr.rc|ec90d311f6e1c0316fd98d51b7c770d09d8f8a96
 vendor/lib64/com.qualcomm.qti.dpm.api@1.0.so|a70cfc1be3e06cde6318d6969e114429fe1950bb
 vendor/lib64/libdpmqmihal.so|25d74c0e867f023b71a7c599ab6d213c7de2725d
 
@@ -434,6 +435,7 @@ vendor/lib64/libtinyxml2_1.so|56d4d5d0ea010f951de219c7b9fd2c9695a5b9d2
 -vendor/lib/hw/vulkan.msm8953.so:vendor/lib/hw/vulkan.msm8996.so|c24dee59782e94c119e1e6ae00ac05c2d67c3f93|6142249d50da115d9fe3b20581dbeedd961727c3
 
 # Graphics firmware
+vendor/firmware/cpp_firmware_v1_10_0.fw|cf9458601aa4bbe9c57acfc1c7d0f158386ace9f
 vendor/firmware/a530_gpmu.fw2
 vendor/firmware/a530_pfp.fw
 vendor/firmware/a530_pm4.fw

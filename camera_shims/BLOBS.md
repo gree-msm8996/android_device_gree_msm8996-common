@@ -13,7 +13,7 @@
 
 **加载方式不是 LD_PRELOAD**：SELinux enforcing 下 init 会做域转换，`AT_SECURE=1` 时
 bionic 忽略 `LD_PRELOAD`。所以 `libshim_mutex.so` 被写成 daemon 的**第一条 DT_NEEDED**，
-这样一定先于 libc 解析到，interposition 生效。做法见 `../camera_blobs/BLOBS.md`。
+这样一定先于 libc 解析到，interposition 生效。做法见 各机型 `device/gree/<model>/camera_blobs/BLOBS.md`。
 
 ## 已删除（源码构建 camera HAL 后不再需要）
 

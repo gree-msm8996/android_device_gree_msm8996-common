@@ -30,25 +30,14 @@ DEVICE_PACKAGE_OVERLAYS += \
 
 PRODUCT_ENFORCE_RRO_TARGETS := *
 
-# Screen density
-PRODUCT_AAPT_CONFIG := normal
-PRODUCT_AAPT_PREF_CONFIG := xxhdpi
-
-# Boot animation
-TARGET_SCREEN_HEIGHT := 1920
-TARGET_SCREEN_WIDTH := 1080
+# Screen density / boot animation resolution are model-specific (g0245d is
+# 1080p/480, g0215d is 1440p/560) and live in each device's lineage_*.mk.
+# NFC: g0245d has no NFCC populated, g0215d has NXP PN547; the feature
+# permission is therefore declared by the model makefile that has the chip,
+# never here (a commented line inside a backslash-continued list also breaks
+# the whole PRODUCT_COPY_FILES assignment, see git history).
 
 # Permissions
-# G0245D: NFCC is not populated on this SKU -- I2C-8 0x28 never ACKs even
-# with VEN/FIRM/pinctrl/ref-clock verified correct, and stock CM13 reports
-# "this device does not have NFC support". Do not declare the NFC feature:
-# without it com.android.nfc does not start, matching stock behaviour and
-# avoiding the libnfc-nci nfc_free_conn_cb conn_id abort crash-loop.
-# NOTE: keep this comment OUTSIDE the PRODUCT_COPY_FILES list. A commented
-# line inside a backslash-continued variable breaks the assignment; and a
-# comment with a trailing backslash swallows all following feature entries
-# (wifi/sensor/telephony/etc), which makes WifiManager null and crashes
-# system_server in LOS ProfileManagerService on boot phase 550.
 PRODUCT_COPY_FILES += \
     external/ant-wireless/antradio-library/com.dsi.ant.antradio_library.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/com.dsi.ant.antradio_library.xml \
     frameworks/native/data/etc/android.hardware.audio.low_latency.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.low_latency.xml \
@@ -119,9 +108,15 @@ PRODUCT_PACKAGES += \
     libvolumelistener \
     tinymix
 
+# audio_platform_info.xml / mixer_paths_tasha.xml are the platform (Tasha +
+# TFA9890 on QUAT_MI2S_RX) calibration shared by all Gree msm8996 phones; they
+# were moved here from g0245d in the common/device split. They were verified on
+# g0245d hardware and are the baseline for g0215d (same TFA9890 + Tasha DTS).
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \
+    $(LOCAL_PATH)/audio/audio_platform_info.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_platform_info.xml \
     $(LOCAL_PATH)/audio/audio_tuning_mixer.txt:$(TARGET_COPY_OUT_VENDOR)/etc/audio_tuning_mixer.txt \
+    $(LOCAL_PATH)/audio/mixer_paths_tasha.xml:$(TARGET_COPY_OUT_VENDOR)/etc/mixer_paths_tasha.xml \
     $(LOCAL_PATH)/audio/audio_output_policy.conf:$(TARGET_COPY_OUT_VENDOR)/etc/audio_output_policy.conf \
     $(LOCAL_PATH)/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     $(LOCAL_PATH)/audio/listen_platform_info.xml:system/etc/listen_platform_info.xml \
@@ -139,34 +134,21 @@ PRODUCT_COPY_FILES += \
 
 # Camera
 #
-# 架构（2026-12-04 起）：
+# 架构（common/机型分层后）：
 #   HAL        —— 源码。camera.msm8996 + libmmcamera_interface + libmmjpeg_interface
 #                 来自 hardware/qcom/camera（CAF LA.HB），要按 stock blob 的 ABI 改。
-#   daemon+模块 —— stock G0245D Android 6 blob。模块在 vendor/gree（纯 stock 字节，
-#                 可用 sha1 直接核对），少数必须改字节的放 camera_blobs/ 由本文件
-#                 覆盖安装，见 BLOBS.md 与 work/stock-camera/make-camera-blobs.sh。
-#   相机 XML    —— device/gree/g0245d（板级描述，不是 blob），全部装 /vendor/etc/camera。
+#   daemon+平台模块 —— 各机型 stock Android 6 blob 里与平台相关的那部分（mm-qcamera-daemon、
+#                 libmmcamera2_sensor_modules.so、libmmcamera2_stats_modules.so）由
+#                 该机型 device.mk 从 device/gree/<机型>/camera_blobs/ 覆盖安装。
+#                 这三个文件都改过字节且内容随 ROM 代次不同，不再放在 common。
+#   CMOS/chromatix/对焦/EEPROM/闪光灯库 —— 纯 stock 字节，按机型放
+#                 vendor/gree/<机型>/proprietary，清单见各机型 proprietary-files.txt。
+#   相机 XML    —— device/gree/<机型>/camera/（板级描述，不是 blob），装 /vendor/etc/camera。
 #
-# Treble 约束：/vendor 必须自包含，/system 不承载 vendor 配置（VTS 会判 fail）。
-# 因此 stock blob 里任何指向 /system/etc/camera 的硬编码路径都必须在 blob 侧等长
-# 改写成 /vendor/etc/camera，不能靠「往 /system 也塞一份」绕过。
-#
-# 三个把 Android 6 blob 桥到 Android 11 的库：
-#   libcamshim      - sensor-manager / ALooper 桩（stats 模块的 DT_NEEDED，
-#                     full Treble 之后它不能再去 /system 里拿真的 libandroid）
-#   libshim_mutex   - daemon 二次销毁 pthread_mutex 的补丁实现
-#   mm-qcamera-daemon - stock daemon + libshim_mutex 挂 DT_NEEDED
-#
-# 三个「原字节被改写」的 stock blob（都在 camera_blobs/，vendor 树里保持 stock）：
-#   mm-qcamera-daemon               socket 目录 /data/misc/camera/ -> /data/vendor/qcam/
-#   libmmcamera2_sensor_modules.so  XML 目录 /system/etc/camera/ -> /vendor/etc/camera/
-#   libmmcamera2_stats_modules.so   DT_NEEDED 去掉 libgui.so、libandroid.so ->
-#                                   libcamshim.so（full Treble，见其 BLOBS.md）
-#   后两者的 vendor mk 声明已删除，避免与这里的 PRODUCT_COPY_FILES 撞同一目的地。
-#
-# 历史：libmmcamera2_q3a_core.so 曾经是打过 AWB 除零守卫的 2.11 补丁 blob
-# （sha1 3f33bb8c，见 git 历史与 work/front-cam-ov8856/patch_q3a_awb_guard.py）。
-# 改用 stock q3a 之后该补丁作废，先跑 stock 原版；若真复现 SIGFPE 再重新评估。
+# Treble 约束：/vendor 必须自包含，stock blob 里指向 /system/etc/camera 的硬编码
+# 路径由各机型的 libmmcamera2_sensor_modules.so 补丁等长改写成 /vendor/etc/camera。
+# 三个桥接库（common，源码）：libcamshim（stats 模块的 ALooper/sensor 桩）、
+# libshim_mutex（daemon 二次销毁 pthread_mutex）、libshim_binder（指纹 gx_fpd）。
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider@2.4-impl:32 \
     android.hardware.camera.provider@2.4-service \
@@ -176,11 +158,6 @@ PRODUCT_PACKAGES += \
     libmmjpeg_interface \
     libqomx_core \
     libshim_mutex
-
-PRODUCT_COPY_FILES += \
-    device/gree/msm8996-common/camera_blobs/mm-qcamera-daemon:$(TARGET_COPY_OUT_VENDOR)/bin/mm-qcamera-daemon \
-    device/gree/msm8996-common/camera_blobs/libmmcamera2_sensor_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_sensor_modules.so \
-    device/gree/msm8996-common/camera_blobs/libmmcamera2_stats_modules.so:$(TARGET_COPY_OUT_VENDOR)/lib/libmmcamera2_stats_modules.so
 
 # CNE
 PRODUCT_PACKAGES += \
@@ -506,19 +483,17 @@ PRODUCT_PACKAGES += \
     libstdc++.vendor \
     libshim_binder
 
-# Treble - 两个必须改字节的 vendor blob（放 treble_blobs/，vendor 树保持 stock）
+# Treble - 平台通用的 IMS 库补丁（放 treble_blobs/，vendor 树保持 stock）
 #
-#   gx_fpd          指纹 daemon（g0245d blob 集）。A6 的 libfpservice.so 要
-#                   android::checkCallingPermission()，A11 的 libbinder 里还有这个
-#                   API，但 **VNDK 版不导出**（/system/lib64 有、apex 里的 vndk 没有），
-#                   full Treble 之后 vendor 只链 vndk 那份 → cannot locate symbol。
-#                   补丁：DT_NEEDED += libshim_binder.so（shims/libshim_binder.cpp）。
 #   lib-dplmedia.so IMS RTP daemon 用。DT_NEEDED 里的 libmedia.so 是链接期带上的，
 #                   实测从它拿 0 个符号；libmedia 不在 LLNDK/VNDK，vendor 空间拿不到，
 #                   整条 libmedia 依赖对 IMS 没意义，直接删掉这条 DT_NEEDED。
-#   两者的 vendor mk 安装声明已删除，避免与本文件的 PRODUCT_COPY_FILES 撞目的地。
+#                   它的 vendor mk 安装声明已删除，避免与本文件 PRODUCT_COPY_FILES 撞目的地。
+#
+# 机型专属的 gx_fpd 补丁（Goodix GF816M 指纹 daemon，DT_NEEDED += libshim_binder.so）
+# 已移到 device/gree/g0245d/treble_blobs/，由 g0245d/device.mk 安装；g0215d 若采用
+# 同一套 Goodix 指纹栈，则在 g0215d 机型目录保留自己的副本与 BLOBS.md。
 PRODUCT_COPY_FILES += \
-    device/gree/msm8996-common/treble_blobs/gx_fpd:$(TARGET_COPY_OUT_VENDOR)/bin/gx_fpd \
     device/gree/msm8996-common/treble_blobs/lib-dplmedia.so:$(TARGET_COPY_OUT_VENDOR)/lib64/lib-dplmedia.so
 
 # Vibrator

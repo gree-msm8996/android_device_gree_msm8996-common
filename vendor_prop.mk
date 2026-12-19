@@ -101,7 +101,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
     persist.demo.hdmirotationlock=false \
     persist.hwc.enable_vds=1 \
     ro.opengles.version=196610 \
-    ro.sf.lcd_density=480 \
     vendor.display.disable_rotator_split=1 \
     vendor.display.disable_skip_validate=1 \
     vendor.display.enable_default_color_mode=1 \
@@ -138,20 +137,14 @@ PRODUCT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.control_privapp_permissions=enforce
 
-# Radio
-# ro.telephony.default_network / telephony.lteOnCdmaDevice follow the stock
-# G0245D build.prop (HALO 1.2.4: default_network=10, lteOnCdmaDevice=1).
-# With the xiaomi default (20,20, TD-SCDMA in the acq order) the modem measures
-# LTE cells but never reports a camped network (gsm.network.type=Unknown);
-# with 10,10 the PS domain registers HOME on LTE.
+# Radio (platform common part only; ro.telephony.default_network and
+# telephony.lteOnCdmaDevice are set by each model's vendor_prop.mk)
 PRODUCT_PROPERTY_OVERRIDES += \
     DEVICE_PROVISIONED=1 \
     rild.libpath=/vendor/lib64/libril-qc-qmi-1.so \
     ril.subscription.types=NV,RUIM \
-    telephony.lteOnCdmaDevice=1 \
     ro.telephony.call_ring.multiple=false \
     ro.telephony.default_cdma_sub=0 \
-    ro.telephony.default_network=10,10 \
     persist.data.qmi.adb_logmask=0 \
     persist.net.doxlat=true \
     persist.radio.apm_sim_not_pwdn=1 \
