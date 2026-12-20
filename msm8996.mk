@@ -137,7 +137,6 @@ PRODUCT_PACKAGES += \
     android.hardware.camera.provider@2.5:64 \
     camera.msm8996 \
     libcamshim \
-    libcnefeatureconfig \
     libgui_vendor \
     libion.vendor \
     libmmcamera_interface \
@@ -150,7 +149,6 @@ PRODUCT_PACKAGES += \
 # Common init scripts
 PRODUCT_PACKAGES += \
     fstab.qcom \
-    fstab.qcom.ramdisk \
     init.qcom.rc \
     init.qcom.sh \
     init.qcom.power.rc \
@@ -395,7 +393,7 @@ PRODUCT_PACKAGES += \
 
 # USB
 PRODUCT_PACKAGES += \
-    android.hardware.usb@1.0-service.basic
+    android.hardware.usb@1.3-service.basic
 
 # Vendor init
 $(call soong_config_set,libinit,vendor_init_lib,//$(LOCAL_PATH):libinit.gree_8996)
@@ -408,8 +406,6 @@ PRODUCT_PACKAGES += \
 # WiFi
 PRODUCT_PACKAGES += \
     android.hardware.wifi-service \
-    libQWiFiSoftApCfg \
-    libqsap_sdk \
     libwpa_client \
     hostapd \
     readfem \
