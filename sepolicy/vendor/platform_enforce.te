@@ -63,7 +63,7 @@ allow system_server userspace_reboot_exported_prop:file { getattr open };
 allow zygote exported_camera_prop:file { getattr open };
 
 # --- adb shell prop reads
-allow shell adbd_prop:file { getattr open };
+# adbd_prop is a system-private type in Android 15; shell access handled by platform policy
 allow shell apexd_prop:file { getattr open };
 
 # =====================================================================
