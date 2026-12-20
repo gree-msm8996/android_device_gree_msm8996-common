@@ -34,14 +34,11 @@ ifeq ($(TARGET_DEVICE), x2)
 LOCAL_CFLAGS += -DDEVICE_X2
 endif
 
-#HAL 1.0 source
-#
-# 注意：LA.HB 的 QCamera2Factory.cpp 无条件引用 QCameraMuxer 与
-# QCamera2HardwareInterface（HAL1 实现），不存在 QCAMERA_HAL3_SUPPORT /
-# QCAMERA_HAL1_SUPPORT 这两个宏的任何 #ifdef 保护（全树 grep 为 0）。
-# 所以不管 TARGET_SUPPORT_HAL1 取什么值，HAL1 源文件都必须编进来，
-# 否则 camera.msm8996 链接失败。宏本身已无人读取，保留只为可读性。
+#HAL 1.0 source (skipped when TARGET_SUPPORT_HAL1=false; modern Factory is conditional)
+ifeq ($(TARGET_SUPPORT_HAL1),false)
 LOCAL_CFLAGS += -DQCAMERA_HAL3_SUPPORT
+else
+LOCAL_CFLAGS += -DQCAMERA_HAL1_SUPPORT
 LOCAL_SRC_FILES += \
         HAL/QCamera2HWI.cpp \
         HAL/QCameraMuxer.cpp \
@@ -54,6 +51,7 @@ LOCAL_SRC_FILES += \
         HAL/QCameraParameters.cpp \
         HAL/QCameraParametersIntf.cpp \
         HAL/QCameraThermalAdapter.cpp
+endif
 
 # System header file path prefix
 LOCAL_CFLAGS += -DSYSTEM_HEADER_PREFIX=sys
