@@ -34,7 +34,6 @@ allow hal_sensors_default sensors_device:chr_file getattr;
 
 # --- perf HAL glue
 allow hal_perf_default property_socket:sock_file write;
-allow hal_perf_default vendor_default_prop:property_service set;
 allow hal_perf_default init:unix_stream_socket connectto;
 
 # --- fsck on f2fs cache: cache partition node relabeled to
