@@ -4547,7 +4547,7 @@ QCamera3HardwareInterface::translateFromHalMetadata(
             CAM_INTF_META_EDGE_MODE, metadata) {
         uint8_t edgeStrength = (uint8_t) edgeApplication->sharpness;
         camMetadata.update(ANDROID_EDGE_MODE, &(edgeApplication->edge_mode), 1);
-        camMetadata.update(QCAMERA3_SHARPNESS_STRENGTH, &(edgeApplication->sharpness), 1);
+        // QCAMERA3_SHARPNESS_STRENGTH vendor tag not present in gree HAL3 tag set
     }
 
     IF_META_AVAILABLE(uint32_t, flashPower, CAM_INTF_META_FLASH_POWER, metadata) {
