@@ -1,0 +1,2 @@
+# goodix.fp 由 gx_fpd 注册到 vndservicemanager（/dev/vndbinder）。
+goodix.fp u:object_r:goodix_fp_service:s0

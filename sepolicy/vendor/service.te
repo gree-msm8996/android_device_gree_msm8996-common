@@ -1,0 +1,6 @@
+# goodix.fp —— gx_fpd 在 vndservicemanager 上注册的指纹服务。
+#
+# 必须给一个专用类型：AOSP public/domain.te 有
+#   neverallow * default_android_vndservice:service_manager *;
+# 所以服务名到类型的映射写在 vndservice_contexts 里，不能挂在默认标签上。
+type goodix_fp_service, vndservice_manager_type;

@@ -27,7 +27,8 @@ LOCAL_SRC_FILES += \
 
 LOCAL_CFLAGS := -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable \
                 -Wno-tautological-pointer-compare -Wno-tautological-constant-out-of-range-compare \
-                -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result
+                -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result \
+                -Wno-compound-token-split-by-macro
 
 ifeq ($(TARGET_DEVICE), x2)
 LOCAL_CFLAGS += -DDEVICE_X2

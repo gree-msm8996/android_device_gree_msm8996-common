@@ -13,6 +13,7 @@ LOCAL_CFLAGS += -Wno-tautological-pointer-compare -Wno-tautological-constant-out
                 -Wno-deprecated-declarations -Wno-extern-c-compat -Wno-enum-conversion \
                 -Wno-braced-scalar-init -Wno-format -Wno-sometimes-uninitialized \
                 -Wno-missing-field-initializers
+LOCAL_CFLAGS += -Wno-compound-token-split-by-macro
 
 LOCAL_HEADER_LIBRARIES := generated_kernel_headers
 LOCAL_HEADER_LIBRARIES += libutils_headers

@@ -70,7 +70,7 @@ typedef enum e_DataItemId {
 
     MAX_DATA_ITEM_ID,
 
-    /* leeco libdataitems.so 1.1 additions */
+    // 26 -
     BATTERY_LEVEL_DATA_ITEM_ID,
 
     MAX_DATA_ITEM_ID_1_1,

@@ -1,0 +1,49 @@
+# g0245d real vendor partition (sde37, 2026-12-05): the vendor partition root
+# dir is labeled vendor_file:dir, and EVERY vendor daemon does one getdents()
+# probe of it at startup (time_daemon, thermal-engine, sensors, cnd, rmt_storage,
+# readmac/readfem, qti, irsc_util, imsrcsd, hvdcp, energyawareness, dpmQmiMgr,
+# tftp_server, boringssl self-test, ...). One broad grant for all non-core
+# domains instead of per-domain whack-a-mole; listing the vendor root is
+# innocuous. Core (platform) domains and my own adb shell stay excluded.
+allow { domain -coredomain -shell -su } vendor_file:dir read;
+
+# qti_init_shell (init.qcom.sh) also restorecon's using the platform
+# file_contexts files.
+allow qti_init_shell file_contexts_file:file { getattr open read };
+
+# imsrcsd stop/start control property (ims daemons restart via ctl.stop).
+allow ims ctl_stop_prop:property_service set;
+#
+# qti_init_shell (init.qcom.sh): cat/rm/ln/mkdir/cmp/getprop walking /vendor.
+allow qti_init_shell vendor_file:dir read;
+# reading the existing /data/vendor/modem_config symlink (pre-Treble denials
+# only covered create; the walk needs read/getattr too).
+allow qti_init_shell vendor_radio_data_file:lnk_file { read getattr };
+
+# imsqmidaemon / imsdatadaemon traverse /vendor on start.
+allow ims vendor_file:dir read;
+
+# Long tail of QCom radio daemons doing the same /vendor root walk.
+allow cnd vendor_file:dir read;
+allow atfwd vendor_file:dir read;
+allow hal_imsrtp vendor_file:dir read;
+
+# WiFi HAL TCP buffer tuning via /proc/sys/net/ipv4/tcp_*.
+allow hal_wifi_default proc_net:file { open write };
+
+# Bluetooth: /data/misc/bluedroid dir write + btaddr_random file create
+# (firmware download persistence, random-BDADDR fallback).
+allow hal_bluetooth_qti bluetooth_data_file:dir ra_dir_perms;
+allow hal_bluetooth_qti bluetooth_data_file:file create_file_perms;
+
+# vndservicemanager enumerates / on the vendor partition at start.
+allow vndservicemanager vendor_file:dir { search read };
+
+# mediaserver reads the camera provider property file.
+allow mediaserver exported_camera_prop:file { getattr open read };
+
+# init_panel.sh walks /vendor like the radio scripts.
+allow init_panel vendor_file:dir read;
+
+# init reads the "device" symlink under /sys/class/leds/.
+allow init sysfs_leds:lnk_file read;
