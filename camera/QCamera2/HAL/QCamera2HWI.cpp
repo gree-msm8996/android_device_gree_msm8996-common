@@ -37,7 +37,6 @@
 #include <utils/Errors.h>
 #include <gralloc_priv.h>
 #include "util/QCameraFlash.h"
-#include <gui/Surface.h>
 #include <binder/Parcel.h>
 #include <binder/IServiceManager.h>
 #include <utils/RefBase.h>

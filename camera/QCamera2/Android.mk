@@ -25,7 +25,7 @@ LOCAL_SRC_FILES += \
         HAL3/QCamera3CropRegionMapper.cpp \
         HAL3/QCamera3StreamMem.cpp
 
-LOCAL_CFLAGS := -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable \
+LOCAL_CFLAGS := -DCAMERA_CMD_LONGSHOT_ON=100 -DCAMERA_CMD_LONGSHOT_OFF=101 -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable \
                 -Wno-tautological-pointer-compare -Wno-tautological-constant-out-of-range-compare \
                 -Wno-address-of-packed-member -Wno-macro-redefined -Wno-unused-result \
                 -Wno-compound-token-split-by-macro
