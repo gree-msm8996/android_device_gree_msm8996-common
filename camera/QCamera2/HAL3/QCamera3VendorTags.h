@@ -30,6 +30,9 @@
 #ifndef __QCAMERA3VENDORTAGS_H__
 #define __QCAMERA3VENDORTAGS_H__
 
+// Camera dependencies
+#include "system/camera_metadata.h"
+
 namespace qcamera {
 
 enum qcamera3_ext_section {
