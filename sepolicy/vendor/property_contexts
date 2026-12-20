@@ -15,3 +15,10 @@ vendor.min_freq_0          u:object_r:vendor_freq_prop:s0
 vendor.min_freq_4          u:object_r:vendor_freq_prop:s0
 
 sys.panel.                 u:object_r:system_panel_prop:s0
+
+service.soundcard.         u:object_r:audio_prop:s0
+audio.                     u:object_r:audio_prop:s0
+persist.net.doxlat         u:object_r:vendor_xlat_prop:s0
+ro.sys.oem.sno             u:object_r:system_radio_prop:s0
+sys.fake_bs_flag0          u:object_r:system_radio_prop:s0
+sys.fake_bs_flag1          u:object_r:system_radio_prop:s0

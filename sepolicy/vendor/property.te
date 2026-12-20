@@ -1,2 +1,3 @@
 vendor_internal_prop(vendor_thermal_prop);
 vendor_internal_prop(system_panel_prop);
+vendor_restricted_prop(system_radio_prop);
