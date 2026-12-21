@@ -199,6 +199,7 @@ PRODUCT_PACKAGES += \
     libgeofencing \
     libgnss \
     libgnsspps \
+    libloc_pla \
     libsensorndkbridge \
     libwifi-hal-ctrl
 
@@ -366,7 +367,8 @@ PRODUCT_PACKAGES += \
 # Shims
 PRODUCT_PACKAGES += \
     libbase_shim \
-    libshim_binder
+    libshim_binder \
+    libv27_shim
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \

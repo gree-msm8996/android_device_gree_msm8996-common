@@ -39,6 +39,7 @@
 #include "loc_target.h"
 #include "loc_log.h"
 #include <loc_pla.h>
+#include <cutils/properties.h>
 
 #define APQ8064_ID_1 "109"
 #define APQ8064_ID_2 "153"
@@ -246,4 +247,15 @@ unsigned int loc_get_target(void)
 detected:
     LOC_LOGW("HAL: %s returned %d", __FUNCTION__, gTarget);
     return gTarget;
+}
+
+/* Legacy vendor loc_launcher (stock blob) imports this helper. */
+int loc_identify_lean_target()
+{
+    int ret = 0;
+    char lean_target[PROPERTY_VALUE_MAX];
+
+    property_get("ro.lean", lean_target, "");
+    LOC_LOGD("%s:%d]: lean target: %s\n", __func__, __LINE__, lean_target);
+    return !(strncmp(lean_target, "true", PROPERTY_VALUE_MAX));
 }

@@ -55,6 +55,8 @@ void loc_get_platform_name(char *platform_name, int array_length);
   of atleast PROPERTY_VALUE_MAX*/
 void loc_get_auto_platform_name(char *platform_name, int array_length);
 int loc_identify_low_ram_target();
+/* Reads ro.lean and returns 1 when the target is configured as lean. */
+int loc_identify_lean_target();
 /*The character array passed to this function should have length
   of atleast PROPERTY_VALUE_MAX*/
 void loc_get_device_soc_id(char *soc_id_value, int array_length);

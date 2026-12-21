@@ -34,9 +34,9 @@ vendor/lib/rfsa/adsp/libscveObjectSegmentation_skel.so
 vendor/lib/rfsa/adsp/libscveTextReco_skel.so
 
 # ANT+ (system) - from enchilada - PKQ1.180716.001
-lib64/com.qualcomm.qti.ant@1.0.so|199481b290856fb63f5c5bf6def426b43309becb
+lib64/com.qualcomm.qti.ant@1.0.so|199481b290856fb63f5c5bf6def426b43309becb|18bb07e1de9dfc201abf6dea854c5dc377208445
 -lib64/libantradio.so|fb958cb68c99c71455f969afdf96225f5110f0df
-lib/com.qualcomm.qti.ant@1.0.so|fcd6a7130c480bfe4e4d9cc00702ed8444cddc82
+lib/com.qualcomm.qti.ant@1.0.so|fcd6a7130c480bfe4e4d9cc00702ed8444cddc82|cf83b29f3c74f4a868d1af2914bc1682563d1a9a
 -lib/libantradio.so|7506f2577f2f1068688b623ca85e432be9c3dac9
 
 # ANT+ (vendor)
@@ -44,7 +44,7 @@ lib/com.qualcomm.qti.ant@1.0.so|fcd6a7130c480bfe4e4d9cc00702ed8444cddc82
 # /vendor/lib64 and has com.qualcomm.qti.ant@1.0.so as DT_NEEDED, so the /system
 # copy above (used by /system/lib64/libantradio.so) is not reachable from the
 # [vendor] linker namespace.  Same bytes, second destination.
-vendor/lib64/com.qualcomm.qti.ant@1.0.so|199481b290856fb63f5c5bf6def426b43309becb
+vendor/lib64/com.qualcomm.qti.ant@1.0.so|199481b290856fb63f5c5bf6def426b43309becb|18bb07e1de9dfc201abf6dea854c5dc377208445
 vendor/lib64/hw/com.qualcomm.qti.ant@1.0-impl.so
 vendor/lib64/com.qualcomm.qti.ant@1.0_vendor.so
 
@@ -323,9 +323,9 @@ vendor/lib64/libssd.so
 vendor/lib/libQSEEComAPI.so
 
 # DRM Widevine - from marlin - PPR2.181005.003
-vendor/bin/hw/android.hardware.drm@1.1-service.widevine|2c2455a218eb8d5368f1ccd39bea51be8364a0f3
+vendor/bin/hw/android.hardware.drm@1.1-service.widevine|2c2455a218eb8d5368f1ccd39bea51be8364a0f3|b6fdfd0b647644e350191ef520a77017e3b90053
 vendor/etc/init/android.hardware.drm@1.1-service.widevine.rc|5a01d337c1d375ee24a6c8992ba91f54afb7637e
-vendor/lib/libwvhidl.so|37333d17980282275805807bc648bf8516fd4143|4a7047baa3c11cf0c61a7be74dbf0fb07b84a238
+vendor/lib/libwvhidl.so|37333d17980282275805807bc648bf8516fd4143|a0aab47cb5e9bb64da0604a579cb8b3f17479814
 
 # Gatekeeper
 vendor/lib64/hw/gatekeeper.msm8996.so
@@ -560,10 +560,10 @@ vendor/bin/hw/vendor.display.color@1.0-service|2ca340c7fd7689ac8ddf36f948fd95a7c
 vendor/bin/mm-pp-dpps|c89656e2349f6c81fe9a26e7c70e304ea77e1079
 vendor/etc/init/vendor.display.color@1.0-service.rc|5ad673f879b3685a0e79b5633437e5499cb94f48
 vendor/lib64/libdisp-aba.so|95cafbc303cbf3017c7f10276454ef908b258b1c
-vendor/lib64/vendor.display.color@1.0.so|a41a76b08f60c0e8787d0e5b6a3155f11f58a5fc
-vendor/lib64/vendor.display.color@1.1.so|388404f39cd0c2dd3ea9fc59ee950edf24f78a87
-vendor/lib64/vendor.display.color@1.2.so|da1c83747c7bb4a64cf380bdb889cb811b67bc2e
-vendor/lib64/vendor.display.postproc@1.0.so|f6dae960f3f4eea0d5d36aea4ac0a2e0039691f5
+vendor/lib64/vendor.display.color@1.0.so|a41a76b08f60c0e8787d0e5b6a3155f11f58a5fc|a48c37ecf9146b2b1d599c4f6fc0b9cd927b7086
+vendor/lib64/vendor.display.color@1.1.so|388404f39cd0c2dd3ea9fc59ee950edf24f78a87|f2447fcc5ecd6dd311c5860217334c13f57b1dd3
+vendor/lib64/vendor.display.color@1.2.so|da1c83747c7bb4a64cf380bdb889cb811b67bc2e|f32b13d58020576ee8a06dadf158cc8314aaa42a
+vendor/lib64/vendor.display.postproc@1.0.so|f6dae960f3f4eea0d5d36aea4ac0a2e0039691f5|137e94718fa5ae31fa2fe6fb42f09cdb806533c5
 
 # Power-off alarm - from daisy - PKQ1.180917.001
 framework/vendor.qti.hardware.alarm-V1.0-java.jar|ca5bf830ebb4fbf8fc1994200ec6e03dc83c274b
@@ -571,7 +571,7 @@ framework/vendor.qti.hardware.alarm-V1.0-java.jar|ca5bf830ebb4fbf8fc1994200ec6e0
 vendor/bin/hw/vendor.qti.hardware.alarm@1.0-service|b7f648c81773214202aaa3620863d048c90713c7
 vendor/etc/init/vendor.qti.hardware.alarm@1.0-service.rc|c9877b6cae0353d5fdea5bc23dba77101b3d6980
 vendor/lib64/hw/vendor.qti.hardware.alarm@1.0-impl.so|df138b77fb116a1a786a70c9c76b69d61b5c04d2
-vendor/lib64/vendor.qti.hardware.alarm@1.0.so|5761eae471e8dcd94ce139e831a1aa5b23f133c6
+vendor/lib64/vendor.qti.hardware.alarm@1.0.so|5761eae471e8dcd94ce139e831a1aa5b23f133c6|13fa4c0e162caa2ef4629704d12b4beee01845be
 
 # Power-off charging daemon
 # Source name in the dump is sbin/charger; it is stored as bin/chargeonlymode.
@@ -740,7 +740,7 @@ vendor/lib/libmmcamera_vpu_module.so|df4ca99843bb8e6b60aab691e09a152b227a1b9f
 # 换 stock 字节时漏登记的库；sha1 取自当前 vendor 树实物。
 # 全部与 Stock/G0245D_HALO_1.2.4_K2_Stable.zip 的 system.img 一致。
 vendor/lib/libmmcamera2_q3a_core.so|3bcd5da1ba045097d182fa083de5ebaa4b6c681f
-vendor/lib/libmmcamera_hdr_gb_lib.so|43cdf4cf74a34bbdba11c78517c83c95ddf88708
+vendor/lib/libmmcamera_hdr_gb_lib.so|43cdf4cf74a34bbdba11c78517c83c95ddf88708|ec3225fb736daef4b93f1401fd35253a2fb93064
 system/lib/libwfdavenhancements.so|9faebc424959e2152adf4c1e970cc451952b21f9
 system/lib/libwfdclient.so|83ee273e2e73ea9c281fcb235e7df3e98f3dc3be
 system/lib/libwfdcodecv4l2.so|e91a1ca28b6f24327a36db7bb845ff8feac44a06

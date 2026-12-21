@@ -16,3 +16,41 @@ cc_library_shared {
     vendor: true,
     compile_multilib: "64",
 }
+
+/* Legacy VNDK 27 HIDL toString() helpers imported by old GNSS/sensor blobs. */
+cc_library_shared {
+    name: "libv27_shim",
+    srcs: ["libv27_shim.cpp"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    shared_libs: ["libc++"],
+    vendor: true,
+    compile_multilib: "64",
+}
+/* Legacy QTI GPS blobs (loc_launcher/libflp/libizat/...) DT_NEEDED libloc_pla.so.
+ * This is the platform abstraction layer from hardware/qcom/gps/msm8998. */
+cc_library_shared {
+    name: "libloc_pla",
+    srcs: [
+        "loc_pla/platform_lib_gettid.cpp",
+        "loc_pla/platform_lib_log_util.cpp",
+        "loc_pla/platform_lib_property_service.cpp",
+        "loc_pla/platform_lib_sched_policy.cpp",
+        "loc_pla/platform_lib_time.cpp",
+    ],
+    cflags: [
+        "-fno-short-enums",
+        "-D_ANDROID_",
+        "-Wall",
+        "-Werror",
+        "-Wno-macro-redefined",
+        "-std=c++11",
+    ],
+    local_include_dirs: ["loc_pla/include"],
+    shared_libs: [
+        "libutils",
+        "libcutils",
+        "liblog",
+    ],
+    vendor: true,
+    compile_multilib: "both",
+}

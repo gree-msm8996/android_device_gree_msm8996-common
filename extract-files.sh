@@ -25,8 +25,44 @@ source "${HELPER}"
 
 function blob_fixup() {
     case "${1}" in
-    system/lib64/com.qualcomm.qti.ant@1.0.so)
+    system/lib64/com.qualcomm.qti.ant@1.0.so|lib64/com.qualcomm.qti.ant@1.0.so|\
+    system/lib/com.qualcomm.qti.ant@1.0.so|lib/com.qualcomm.qti.ant@1.0.so)
         "${PATCHELF}" --replace-needed "libhidlbase.so" "libhidlbase-v32.so" "${2}"
+        ;;
+    system_ext/lib64/com.qualcomm.qti.imscmservice@1.0.so|\
+    system_ext/lib64/vendor.qti.imsrtpservice@1.0.so|\
+    vendor/lib64/com.qualcomm.qti.ant@1.0.so|\
+    vendor/lib64/com.qualcomm.qti.ant@1.0_vendor.so|\
+    vendor/lib64/com.qualcomm.qti.imscmservice@1.0_vendor.so|\
+    vendor/lib64/lib-uceservice.so|\
+    vendor/lib64/vendor.display.color@1.0.so|\
+    vendor/lib64/vendor.display.color@1.1.so|\
+    vendor/lib64/vendor.display.color@1.2.so|\
+    vendor/lib64/vendor.display.postproc@1.0.so|\
+    vendor/lib64/vendor.qti.hardware.alarm@1.0.so|\
+    vendor/lib64/vendor.qti.hardware.fm@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.am@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.atcmdfwd@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.ims@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.lpa@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.qcrilhook@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.qtiradio@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.uim@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.uim_remote_client@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.hardware.radio.uim_remote_server@1.0_vendor.so|\
+    vendor/lib64/vendor.qti.imsrtpservice@1.0_vendor.so)
+        "${PATCHELF}" --replace-needed "libhidlbase.so" "libhidlbase-v32.so" "${2}"
+        ;;
+    vendor/lib64/vendor.qti.gnss@1.0_vendor.so)
+        # NOTE: GNU patchelf <= 0.18 corrupts PHDR/LOAD layout when this old
+        # ELF has to grow .dynstr; use patchelf >= 0.19.3 for this blob.
+        "${PATCHELF}" --replace-needed "libhidlbase.so" "libhidlbase-v32.so" "${2}"
+        "${PATCHELF}" --replace-needed "android.hardware.gnss@1.0-v27.so" "android.hardware.gnss@1.0.so" "${2}"
+        grep -q "libv27_shim.so" "${2}" || "${PATCHELF}" --add-needed "libv27_shim.so" "${2}"
+        ;;
+    vendor/bin/slim_daemon)
+        "${PATCHELF}" --replace-needed "android.frameworks.sensorservice@1.0-v27.so" "android.frameworks.sensorservice@1.0.so" "${2}"
+        grep -q "libv27_shim.so" "${2}" || "${PATCHELF}" --add-needed "libv27_shim.so" "${2}"
         ;;
     system_ext/etc/init/dpmd.rc)
         sed -i "s/\/system\/product\/bin\//\/system\/system_ext\/bin\//g" "${2}"
@@ -42,7 +78,7 @@ function blob_fixup() {
     system_ext/etc/permissions/qti_libpermissions.xml)
         sed -i "s/name=\"android.hidl.manager-V1.0-java/name=\"android.hidl.manager@1.0-java/g" "${2}"
         ;;
-    system_ext/lib64/lib-imscamera.so)
+    system_ext/lib64/lib-imscamera.so|system_ext/lib64/lib-imsvt.so)
         grep -q "libgui_shim.so" "${2}" || "${PATCHELF}" --add-needed "libgui_shim.so" "${2}"
         ;;
     system_ext/lib64/lib-imsvideocodec.so)
@@ -55,6 +91,9 @@ function blob_fixup() {
     vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti|vendor/bin/hw/vendor.display.color@1.0-service)
         "${PATCHELF}" --replace-needed "libhidlbase.so" "libhidlbase-v32.so" "${2}"
         ;;
+    vendor/bin/hw/android.hardware.drm@1.1-service.widevine)
+        grep -q "libhidlbase.so" "${2}" || "${PATCHELF}" --add-needed "libhidlbase.so" "${2}"
+        ;;
     vendor/bin/pm-service)
         grep -q libutils-v33.so "${2}" || "${PATCHELF}" --add-needed "libutils-v33.so" "${2}"
         ;;
@@ -64,8 +103,15 @@ function blob_fixup() {
     vendor/lib64/hw/vulkan.msm8996.so)
         sed -i "s/vulkan.msm8953.so/vulkan.msm8996.so/g" "${2}"
         ;;
-    vendor/lib/libchromaflash.so|vendor/lib/libmmcamera_hdr_gb_lib.so|vendor/lib/libmorpho_easy_hdr.so|vendor/lib/libmorpho_hdr_checker.so|vendor/lib/libmorpho_image_stab4.so|vendor/lib/libmpbase.so|vendor/lib/liboptizoom.so|vendor/lib/libseemore.so|vendor/lib/libubifocus.so)
+    vendor/lib/libchromaflash.so|vendor/lib/libmmcamera_hdr_gb_lib.so|vendor/lib/libmorpho_easy_hdr.so|vendor/lib/libmorpho_hdr_checker.so|vendor/lib/libmorpho_image_stab4.so|vendor/lib/libmpbase.so|vendor/lib/liboptizoom.so|vendor/lib/libseemore.so|vendor/lib/libubifocus.so|\
+    vendor/lib64/libfpalgorithm.so|vendor/lib64/libfp_client.so)
         "${PATCHELF}" --replace-needed "libstdc++.so" "libstdc++_vendor.so" "${2}"
+        ;;
+    vendor/lib/libwvhidl.so)
+        "${PATCHELF}" --replace-needed "libprotobuf-cpp-lite-v28.so" "libprotobuf-cpp-lite.so" "${2}"
+        ;;
+    vendor/lib64/libsettings.so)
+        "${PATCHELF}" --replace-needed "libprotobuf-cpp-full-v28.so" "libprotobuf-cpp-full.so" "${2}"
         ;;
     vendor/lib64/libwvhidl.so|vendor/lib64/mediadrm/libwvdrmengine.so)
         grep -q libcrypto_shim.so "${2}" || "${PATCHELF}" --add-needed "libcrypto_shim.so" "${2}"
