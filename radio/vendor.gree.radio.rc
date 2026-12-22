@@ -14,6 +14,8 @@ on post-fs-data
     # QCRIL keeps its settings and the ICCID cache here.
     mkdir /data/misc/radio 0770 system radio
     mkdir /data/misc/ipa 0700 net_admin net_admin
+    mkdir /data/vendor/netmgr 0770 radio radio
+    chown radio radio /data/vendor/netmgr
     exec - root root -- /vendor/bin/sh /vendor/bin/init.gree.radio.sh
 
 # The modem is powered by msm8996-common/radio/libperipheral_client: every
@@ -38,32 +40,18 @@ service vendor.netmgrd /vendor/bin/netmgrd
     group root wifi wakelock radio inet net_admin net_raw
     writepid /dev/cpuset/system-background/tasks
 
-# QCRIL writes /data/misc/radio and creates the rild sockets itself, so it
-# runs as root.
-service ril-daemon /vendor/bin/hw/rild
-    override
+# Standard AOSP HIDL rild service (vendor.ril-daemon in rild.rc) provides
+# slot1.  Do not start a second slot1 rild: duplicate HIDL registration leaves
+# the framework without a working RADIO service.  Add only the dsds slot2
+# instance, started when the stock multisim property is set.
+service vendor.ril-daemon2 /vendor/bin/hw/rild -c 2
     class main
-    user root
+    user radio
     group radio cache inet misc audio log readproc wakelock diag
-    socket rild stream 660 root radio
-    socket rild-debug stream 660 radio system
-    socket sap_uim_socket1 stream 660 bluetooth bluetooth
-
-service ril-daemon2 /vendor/bin/hw/rild -c 2
-    override
-    class main
-    user root
-    group radio cache inet misc audio log readproc wakelock diag
-    socket rild2 stream 660 root radio
-    socket rild-debug2 stream 660 radio system
     disabled
 
-# Without slot2 the framework never finishes PhoneFactory and stays stuck in
-# "getService(IRadio/slot2)" forever: slot1 gets no RADIO_POWER, no SIM status
-# is ever reported and gsm.sim.state stays empty. The property comes from the
-# stock build.prop (dsds); the second SIM is simply reported ABSENT.
 on property:persist.radio.multisim.config=dsds
-    start ril-daemon2
+    start vendor.ril-daemon2
 
 # cnd (the CNE daemon) now links against the leeco libcne / libqmi_cci,
 # which export qmi_cci_os_signal_wait and the CneFactory ABI the whole

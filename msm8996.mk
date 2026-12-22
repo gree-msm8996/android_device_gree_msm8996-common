@@ -146,9 +146,19 @@ PRODUCT_PACKAGES += \
     libstdc++_vendor \
     vendor.qti.hardware.camera.device@1.0
 
+# Patched IMS RTP dependency (see treble_blobs/BLOBS.md).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/treble_blobs/lib-dplmedia.so:$(TARGET_COPY_OUT_VENDOR)/lib64/lib-dplmedia.so
+
+# Boot safety watchdog (armed only with androidboot.gree_watchdog=1)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/init/gree-boot-watchdog.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gree-boot-watchdog.sh \
+    $(LOCAL_PATH)/init/gree-boot-watchdog.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/gree-boot-watchdog.rc
+
 # Common init scripts
 PRODUCT_PACKAGES += \
     fstab.qcom \
+    fstab.qcom.ramdisk \
     init.qcom.rc \
     init.qcom.sh \
     init.qcom.power.rc \
@@ -287,8 +297,11 @@ PRODUCT_PACKAGES += \
     libandroid_net
 
 # NFC
+# NOTE: the stock NFC HAL blob is the legacy libgrnfc stack and is not wired to
+# a HIDL nfc_nci implementation yet; installing the generic HIDL service
+# without a VINTF declaration makes it abort on every boot. Re-add when the
+# matching HAL wrapper lands.
 PRODUCT_PACKAGES += \
-    android.hardware.nfc@1.1-service \
     com.android.nfc_extras \
     Tag
 

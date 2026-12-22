@@ -499,9 +499,8 @@ int QCamera2Factory::openLegacy(
     char prop[PROPERTY_VALUE_MAX];
 
     LOGI("openLegacy halVersion: %d", halVersion);
-    /* g0245d: HAL3-only camera.  LegacyCameraProviderImpl_2_4 probes every
-     * camera through open_legacy() during start-up; refuse that probe so it
-     * does not create and tear down a HAL1 session in the daemon. */
+    /* gree: HAL3-only camera. Refuse LegacyCameraProviderImpl_2_4's API1 probe
+     * so it does not build and tear down a HAL1 session in the daemon. */
     property_get("persist.vendor.camera.HAL3.enabled", prop, "1");
     if (atoi(prop)) {
         LOGI("HAL3 enabled, not exposing an API1 legacy device");

@@ -1,0 +1,8 @@
+on late-fs
+    start gree-boot-watchdog
+
+service gree-boot-watchdog /system/bin/sh /vendor/bin/gree-boot-watchdog.sh
+    class core
+    user root
+    oneshot
+    disabled

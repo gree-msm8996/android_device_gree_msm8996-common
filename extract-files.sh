@@ -31,8 +31,6 @@ function blob_fixup() {
         ;;
     system_ext/lib64/com.qualcomm.qti.imscmservice@1.0.so|\
     system_ext/lib64/vendor.qti.imsrtpservice@1.0.so|\
-    vendor/lib64/com.qualcomm.qti.ant@1.0.so|\
-    vendor/lib64/com.qualcomm.qti.ant@1.0_vendor.so|\
     vendor/lib64/com.qualcomm.qti.imscmservice@1.0_vendor.so|\
     vendor/lib64/lib-uceservice.so|\
     vendor/lib64/vendor.display.color@1.0.so|\
@@ -127,6 +125,19 @@ function blob_fixup() {
     vendor/lib/libmmcamera2_stats_modules.so)
         "${PATCHELF}" --remove-needed "libandroid.so" "${2}"
         "${PATCHELF}" --replace-needed "libgui.so" "libgui_vendor.so" "${2}"
+        ;;
+    vendor/lib64/hw/nfc_nci.gree.default.so)
+        # Generic HIDL nfc_nci wrapper probes hw_get_module("nfc_nci"), whose
+        # id check requires hmi->id == "nfc_nci" (stock blob says nfc_nci.gree).
+        python3 -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read(); d=d.replace(b"nfc_nci.gree\x00NXP PN54X", b"nfc_nci\x00gree\x00NXP PN54X", 1); open(p,"wb").write(d)' "${2}"
+        ;;
+    *)
+        # All legacy stock vendor blobs that still NEED libhidlbase must use the
+        # v32 compatibility library provided by Lineage 22.2 instead.
+        if [ "$(od -An -tx1 -N4 "${2}" 2>/dev/null | tr -d ' \n')" = "7f454c46" ] && \
+           "${PATCHELF}" --print-needed "${2}" 2>/dev/null | grep -qx "libhidlbase.so"; then
+            "${PATCHELF}" --replace-needed "libhidlbase.so" "libhidlbase-v32.so" "${2}"
+        fi
         ;;
     esac
 }
