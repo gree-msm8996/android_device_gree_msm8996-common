@@ -126,6 +126,7 @@ endif
 # （"can not link against libgui.vendor (native:vndk_private)"）。
 # libgui_headers 是 vendor_available 头库，正是给这种"只取头"的场景用的。
 LOCAL_HEADER_LIBRARIES += libgui_headers
+LOCAL_C_INCLUDES += frameworks/native/include
 # 以前链 libgui 时，<EGL/egl.h>（libgui 的 BufferSlot.h 引用）是靠 libEGL 的
 # 导出头传递进来的；改成只取头之后这条传递链断了，libEGL_headers 是
 # ndk_headers 模块（进不了 LOCAL_HEADER_LIBRARIES），所以直接给 include 路径。
