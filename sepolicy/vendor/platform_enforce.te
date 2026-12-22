@@ -155,3 +155,39 @@ dontaudit poweroffalarm_app mnt_vendor_file:dir search;
 # read for cnss-daemon instead of naming an undefined type.
 dontaudit fsck block_device:blk_file { read write };
 dontaudit wcnss_service property_type:file { getattr open read };
+
+# G0345D enforcing bring-up deltas (2026-12-23)
+# vendor_init sets these legacy vendor properties from vendor.prop.
+set_prop(vendor_init, camera_prop)
+set_prop(vendor_init, vendor_xlat_prop)
+set_prop(vendor_init, vendor_video_prop)
+set_prop(vendor_init, vendor_bservice_prop)
+set_prop(vendor_init, vendor_nfc_nq_prop)
+
+# init.gree.radio.sh seeds/updates qcril.db under /data/misc/radio.
+allow vendor_init bluetooth_data_file:dir { getattr search setattr };
+allow vendor_init fingerprintd_data_file:dir { getattr search setattr };
+allow vendor_init radio_core_data_file:dir { getattr search setattr };
+typeattribute qti_init_shell data_between_core_and_vendor_violators;
+allow qti_init_shell radio_core_data_file:dir { getattr search write add_name remove_name };
+allow qti_init_shell radio_core_data_file:file { getattr open read write create setattr unlink };
+allow qti_init_shell vendor_radio_data_file:dir remove_name;
+allow qti_init_shell vendor_radio_data_file:file unlink;
+
+# Legacy QTI blobs read config from /system and camera calibration in /data.
+r_dir_file(sensors, system_file)
+r_dir_file(qmuxd, system_file)
+allow mm-qcamerad camera_data_file:file { getattr open read write create };
+allow qmuxd self:socket ioctl;
+allowxperm qmuxd self:socket ioctl { 0xc302 };
+
+# Audio HAL reads platform audio.* properties.
+get_prop(hal_audio_default, audio_prop)
+
+# rmt_storage debugfs node used for modem storage handshake.
+allow rmt_storage debugfs:dir search;
+
+# Legacy libgrnfc HAL stores NCI/param data in /data/nfc.
+typeattribute hal_nfc_default data_between_core_and_vendor_violators;
+allow hal_nfc_default nfc_data_file:dir rw_dir_perms;
+allow hal_nfc_default nfc_data_file:file create_file_perms;

@@ -402,3 +402,6 @@ firmware_directories /vendor/firmware_mnt/image/
 
 # Charger
 /sys/class/power_supply/battery  charging_enabled           0660    system  system
+
+# NXP PN548 NFC
+/dev/nq-nci            0660   nfc        nfc
