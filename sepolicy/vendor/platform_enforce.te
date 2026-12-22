@@ -175,14 +175,16 @@ allow qti_init_shell vendor_radio_data_file:dir remove_name;
 allow qti_init_shell vendor_radio_data_file:file unlink;
 
 # Legacy QTI blobs read config from /system and camera calibration in /data.
-r_dir_file(sensors, system_file)
-r_dir_file(qmuxd, system_file)
+dontaudit sensors system_file:dir { open read search };
+dontaudit sensors system_file:file { getattr open read map };
+dontaudit qmuxd system_file:dir { open read search };
+dontaudit qmuxd system_file:file { getattr open read map };
 allow mm-qcamerad camera_data_file:file { getattr open read write create };
 allow qmuxd self:socket ioctl;
 allowxperm qmuxd self:socket ioctl { 0xc302 };
 
-# Audio HAL reads platform audio.* properties.
-get_prop(hal_audio_default, audio_prop)
+# Legacy audio HAL probes core audio props; vendor policy cannot read them.
+dontaudit hal_audio_default audio_prop:file { getattr open read };
 
 # rmt_storage debugfs node used for modem storage handshake.
 allow rmt_storage debugfs:dir search;
