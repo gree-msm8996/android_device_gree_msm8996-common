@@ -40,18 +40,16 @@ service vendor.netmgrd /vendor/bin/netmgrd
     group root wifi wakelock radio inet net_admin net_raw
     writepid /dev/cpuset/system-background/tasks
 
-# Standard AOSP HIDL rild service (vendor.ril-daemon in rild.rc) provides
-# slot1.  Do not start a second slot1 rild: duplicate HIDL registration leaves
-# the framework without a working RADIO service.  Add only the dsds slot2
-# instance, started when the stock multisim property is set.
-service vendor.ril-daemon2 /vendor/bin/hw/rild -c 2
-    class main
-    user radio
-    group radio cache inet misc audio log readproc wakelock diag
+# Android 15 telephony requires radio HAL >= 1.4.  The legacy AOSP rild
+# wrapper only exposes 1.0/1.1, so use the QCRIL 1.4 stack (qcrild +
+# libril-qc-hal-qmi.so) and keep the AOSP rild services disabled.
+service vendor.ril-daemon /vendor/bin/hw/rild
+    override
     disabled
 
-on property:persist.radio.multisim.config=dsds
-    start vendor.ril-daemon2
+service vendor.ril-daemon2 /vendor/bin/hw/rild -c 2
+    override
+    disabled
 
 # cnd (the CNE daemon) now links against the leeco libcne / libqmi_cci,
 # which export qmi_cci_os_signal_wait and the CneFactory ABI the whole
