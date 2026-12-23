@@ -1,9 +1,15 @@
 # Legacy QCOM camera daemon debug properties (polled during preview).
 allow mm-qcamerad vendor_camera_debug_prop:file { getattr open read map };
 typeattribute mm-qcamerad data_between_core_and_vendor_violators;
+typeattribute mm-qcamerad vendor_executes_system_violators;
 
 allow mm-qcamerad camera_data_file:sock_file { create unlink };
 allow mm-qcamerad camera_data_file:dir search;
 
 allow mm-qcamerad camera_socket:dir w_dir_perms;
 allow mm-qcamerad camera_socket:sock_file { create unlink write };
+
+# OIS firmware (bu63165.prog/coeff) is installed in /system/etc/firmware and
+# loaded by mm-qcamerad via request_firmware().
+allow mm-qcamerad system_file:dir { getattr open read search };
+allow mm-qcamerad system_file:file { getattr open read map };
