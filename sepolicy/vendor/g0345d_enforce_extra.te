@@ -23,7 +23,7 @@ dontaudit mm-qcamerad default_prop:file { getattr open read };
 dontaudit adsprpcd default_prop:file { getattr open read };
 dontaudit hal_imsrtp default_prop:file { getattr open read };
 dontaudit qmuxd default_prop:file { getattr open read };
-get_prop(qmuxd, radio_prop)
+dontaudit qmuxd radio_prop:file { getattr open read };
 dontaudit netmgrd default_prop:file { getattr open read };
 dontaudit vendor_init default_prop:property_service set;
 dontaudit vendor_init radio_prop:property_service set;
@@ -38,3 +38,7 @@ dontaudit system_app persist_alarm_file:dir search;
 dontaudit fsck block_device:blk_file { getattr open read write ioctl };
 dontaudit fsck mnt_vendor_file:dir { search getattr };
 dontaudit fsck adsprpcd_file:dir { search getattr };
+
+# init: usb-ffs remount and queue discard tuning.
+allow init functionfs:dir mounton;
+dontaudit init sysfs:file { getattr open read write };
