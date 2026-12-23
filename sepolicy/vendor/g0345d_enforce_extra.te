@@ -42,3 +42,7 @@ dontaudit fsck adsprpcd_file:dir { search getattr };
 # init: usb-ffs remount and queue discard tuning.
 allow init functionfs:dir mounton;
 dontaudit init sysfs:file { getattr open read write };
+
+dontaudit system_app mnt_vendor_file:dir search;
+dontaudit qti_init_shell self:capability dac_read_search;
+dontaudit cameraserver vendor_default_prop:file { getattr open read };

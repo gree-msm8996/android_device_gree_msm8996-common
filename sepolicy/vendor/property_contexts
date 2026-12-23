@@ -26,3 +26,13 @@ sys.fake_bs_flag1          u:object_r:system_radio_prop:s0
 bt.max.hfpclient.connections u:object_r:vendor_bluetooth_prop:s0
 ro.config.tfa98xx u:object_r:vendor_audio_prop:s0
 persist.nfc.smartcard.config u:object_r:vendor_nfc_nq_prop:s0
+
+# Legacy QCOM camera debug properties read by mm-qcamerad / camera HAL.
+camera.cpp.dumppreviewpayload    u:object_r:vendor_camera_debug_prop:s0 exact string
+camera.cpp.dumpreprocesspayload  u:object_r:vendor_camera_debug_prop:s0 exact string
+cameradaemon.SaveMemAtBoot       u:object_r:vendor_camera_debug_prop:s0 exact string
+disable.cpp.power.collapse       u:object_r:vendor_camera_debug_prop:s0 exact string
+cpp.set.clock                    u:object_r:vendor_camera_debug_prop:s0 exact string
+persist.cam.pp.feat.mask         u:object_r:vendor_camera_debug_prop:s0 exact string
+persist.imx362.fll               u:object_r:vendor_camera_debug_prop:s0 exact string
+persist.imx362.line              u:object_r:vendor_camera_debug_prop:s0 exact string
