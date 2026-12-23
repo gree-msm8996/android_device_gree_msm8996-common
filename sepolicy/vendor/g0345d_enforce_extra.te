@@ -1,0 +1,42 @@
+# G0345D enforcing bring-up additions (2026-12-23).
+
+# Fingerprint: gx_fpd netlink socket + system property reads.
+allow hal_fingerprint_default self:netlink_socket { create bind read write };
+allow hal_fingerprint_default self:netlink_generic_socket create_socket_perms_no_ioctl;
+get_prop(hal_fingerprint_default, system_prop)
+
+# NFC legacy libgrnfc reads its config from /system/etc.
+allow hal_nfc_default system_file:dir { getattr open read search };
+allow hal_nfc_default system_file:file { getattr open read };
+
+# system_server: virtual key layout sysfs + charger extcon node name.
+allow system_server sysfs_virtualkeys:file { getattr open read };
+allow system_server sysfs:file { getattr open read };
+
+# Light HAL reads sys.boot_completed.
+get_prop(hal_light_default, boot_status_prop)
+
+# Legacy vendor daemons reading core/default properties: silent denials.
+dontaudit hal_bluetooth_qti default_prop:file { getattr open read };
+dontaudit hal_sensors_default default_prop:file { getattr open read };
+dontaudit hal_sensors_default persist_debug_prop:file { getattr open read };
+dontaudit sensors default_prop:file { getattr open read };
+dontaudit mm-qcamerad default_prop:file { getattr open read };
+dontaudit adsprpcd default_prop:file { getattr open read };
+dontaudit hal_imsrtp default_prop:file { getattr open read };
+dontaudit qmuxd default_prop:file { getattr open read };
+get_prop(qmuxd, radio_prop)
+dontaudit netmgrd default_prop:file { getattr open read };
+dontaudit vendor_init default_prop:property_service set;
+set_prop(vendor_init, radio_prop)
+
+# Radio init shell helper touches qcril.db.
+allow qti_init_shell vendor_radio_data_file:file getattr;
+
+# Poweroff alarm app probes persist/alarm; benign.
+dontaudit system_app persist_alarm_file:dir search;
+
+# fsck on persist/dsp partitions.
+allow fsck block_device:blk_file rw_file_perms;
+dontaudit fsck mnt_vendor_file:dir { search getattr };
+dontaudit fsck adsprpcd_file:dir { search getattr };

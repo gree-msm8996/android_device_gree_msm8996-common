@@ -10,9 +10,8 @@
 # qmuxd start permissive until the denial list of a full boot has been
 # collected; the same process was used for the rest of g0245d_enforce.te.
 
-permissive qmuxd;
-permissive rild;
-permissive netmgrd;
+# qmuxd/rild/netmgrd now run in enforcing mode; legacy qcom+device rules cover them.
+
 
 # QCRIL keeps the ICCID cache, qcril.db and its logs in /data/misc/radio.
 allow rild radio_data_file:dir create_dir_perms;
