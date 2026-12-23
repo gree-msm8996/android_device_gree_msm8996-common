@@ -36,3 +36,7 @@ cpp.set.clock                    u:object_r:vendor_camera_debug_prop:s0 exact st
 persist.cam.pp.feat.mask         u:object_r:vendor_camera_debug_prop:s0 exact string
 persist.imx362.fll               u:object_r:vendor_camera_debug_prop:s0 exact string
 persist.imx362.line              u:object_r:vendor_camera_debug_prop:s0 exact string
+
+# Legacy Goodix props rewritten to vendor.* in stock fingerprint blobs.
+vendor.fp.                  u:object_r:vendor_fp_prop:s0
+vendor.boot_done            u:object_r:vendor_fp_prop:s0 exact string
