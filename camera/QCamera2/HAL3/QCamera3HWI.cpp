@@ -111,6 +111,16 @@ namespace qcamera {
 
 cam_capability_t *gCamCapability[MM_CAMERA_MAX_NUM_SENSORS];
 const camera_metadata_t *gStaticMetadata[MM_CAMERA_MAX_NUM_SENSORS];
+
+/* ANDROID_FLASH_MODE is a request-only key, but the daemon does not echo it
+ * back through CAM_INTF_META_FLASH_MODE.  AOSP Camera2 nevertheless reads it
+ * from the capture result when it builds the EXIF block (ExifUtil.java:166,
+ * result.get(CaptureResult.FLASH_MODE)) and throws a NullPointerException on
+ * the unboxing when the key is absent, which crashes the camera right after a
+ * capture.  Remember the last requested value per camera and replay it into
+ * the result metadata. */
+uint8_t gLastFlashMode[MM_CAMERA_MAX_NUM_SENSORS] = { ANDROID_FLASH_MODE_OFF };
+
 extern pthread_mutex_t gCamLock;
 volatile uint32_t gCamHal3LogLevel = 1;
 extern uint8_t gNumCameraSessions;
@@ -216,7 +226,12 @@ const QCamera3HardwareInterface::QCameraMap<
         camera_metadata_enum_android_flash_mode_t,
         cam_flash_mode_t> QCamera3HardwareInterface::FLASH_MODES_MAP[] = {
     { ANDROID_FLASH_MODE_OFF,    CAM_FLASH_MODE_OFF  },
-    { ANDROID_FLASH_MODE_SINGLE, CAM_FLASH_MODE_SINGLE },
+    /* ANDROID_FLASH_MODE_SINGLE means "fire the flash once for the still
+     * capture", i.e. what the 2.11 mm-camera AEC calls CAM_FLASH_MODE_ON.
+     * CAM_FLASH_MODE_SINGLE exists in cam_types.h but the daemon does not act
+     * on it: the AEC never runs its preflash sequence, so a capture with the
+     * flash enabled is silently taken without any strobe. */
+    { ANDROID_FLASH_MODE_SINGLE, CAM_FLASH_MODE_ON   },
     { ANDROID_FLASH_MODE_TORCH,  CAM_FLASH_MODE_TORCH }
 };
 
@@ -5098,22 +5113,35 @@ QCamera3HardwareInterface::translateFromHalMetadata(
         camMetadata.update(ANDROID_FLASH_FIRING_TIME, flashFiringTime, 1);
     }
 
-    IF_META_AVAILABLE(int32_t, flashState, CAM_INTF_META_FLASH_STATE, metadata) {
-        if (0 <= *flashState) {
-            uint8_t fwk_flashState = (uint8_t) *flashState;
-            if (!gCamCapability[mCameraId]->flash_available) {
-                fwk_flashState = ANDROID_FLASH_STATE_UNAVAILABLE;
-            }
-            camMetadata.update(ANDROID_FLASH_STATE, &fwk_flashState, 1);
-        }
-    }
+    /* ANDROID_FLASH_STATE / ANDROID_FLASH_MODE must always be present in the
+     * result metadata.  AOSP Camera2 reads FLASH_MODE unconditionally while
+     * building the EXIF block (ExifUtil.java:166) and crashes with a
+     * NullPointerException on the Integer unboxing when the key is missing,
+     * so never leave a hole here: start from the last requested value and let
+     * the daemon override it when it actually reports something usable. */
+    {
+        uint8_t fwk_flashState = ANDROID_FLASH_STATE_READY;
+        uint8_t fwk_flashMode = gLastFlashMode[mCameraId];
 
-    IF_META_AVAILABLE(uint32_t, flashMode, CAM_INTF_META_FLASH_MODE, metadata) {
-        int val = lookupFwkName(FLASH_MODES_MAP, METADATA_MAP_SIZE(FLASH_MODES_MAP), *flashMode);
-        if (NAME_NOT_FOUND != val) {
-            uint8_t fwk_flashMode = (uint8_t)val;
-            camMetadata.update(ANDROID_FLASH_MODE, &fwk_flashMode, 1);
+        IF_META_AVAILABLE(int32_t, flashState, CAM_INTF_META_FLASH_STATE, metadata) {
+            if (0 <= *flashState) {
+                fwk_flashState = (uint8_t) *flashState;
+            }
         }
+        IF_META_AVAILABLE(uint32_t, flashMode, CAM_INTF_META_FLASH_MODE, metadata) {
+            int val = lookupFwkName(FLASH_MODES_MAP, METADATA_MAP_SIZE(FLASH_MODES_MAP),
+                    *flashMode);
+            if (NAME_NOT_FOUND != val) {
+                fwk_flashMode = (uint8_t)val;
+            }
+        }
+
+        if (!gCamCapability[mCameraId]->flash_available) {
+            fwk_flashState = ANDROID_FLASH_STATE_UNAVAILABLE;
+            fwk_flashMode = ANDROID_FLASH_MODE_OFF;
+        }
+        camMetadata.update(ANDROID_FLASH_STATE, &fwk_flashState, 1);
+        camMetadata.update(ANDROID_FLASH_MODE, &fwk_flashMode, 1);
     }
 
     IF_META_AVAILABLE(uint32_t, hotPixelMode, CAM_INTF_META_HOTPIXEL_MODE, metadata) {
@@ -9339,21 +9367,58 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
     }
 
+    if (frame_settings.exists(ANDROID_FLASH_MODE)) {
+        gLastFlashMode[mCameraId] =
+            frame_settings.find(ANDROID_FLASH_MODE).data.u8[0];
+    }
+
+    /* ANDROID_CONTROL_AE_PRECAPTURE_ID is a camera1-era key that newer
+     * trigger-only clients do not send.  Accept the trigger on its own and
+     * fall back to id 0, which is what the camera1 path used anyway. */
     cam_trigger_t aecTrigger;
     aecTrigger.trigger = CAM_AEC_TRIGGER_IDLE;
     aecTrigger.trigger_id = -1;
-    if (frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER)&&
-        frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_ID)) {
+    if (frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER)) {
         aecTrigger.trigger =
             frame_settings.find(ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER).data.u8[0];
         aecTrigger.trigger_id =
-            frame_settings.find(ANDROID_CONTROL_AE_PRECAPTURE_ID).data.i32[0];
+            frame_settings.exists(ANDROID_CONTROL_AE_PRECAPTURE_ID) ?
+            frame_settings.find(ANDROID_CONTROL_AE_PRECAPTURE_ID).data.i32[0] : 0;
         if (ADD_SET_PARAM_ENTRY_TO_BATCH(hal_metadata, CAM_INTF_META_AEC_PRECAPTURE_TRIGGER,
                 aecTrigger)) {
             rc = BAD_VALUE;
         }
         LOGD("precaptureTrigger: %d precaptureTriggerID: %d",
                 aecTrigger.trigger, aecTrigger.trigger_id);
+    }
+
+    /* msm_flash_init() rejects every libflash_pmic.so available for this board,
+     * so the preflash the daemon runs for a flash still-capture never reaches
+     * the LED driver and the picture is taken in the dark.  Drive the strobe
+     * classdev from here instead, on the still-capture request only (the App
+     * runs its own AE precapture sequence; AE state is left untouched).  The
+     * LED stays on for the exposure window and fireStrobe() switches it off on
+     * a helper thread. */
+    {
+        uint8_t reqFlashMode = frame_settings.exists(ANDROID_FLASH_MODE) ?
+            frame_settings.find(ANDROID_FLASH_MODE).data.u8[0] :
+            gLastFlashMode[mCameraId];
+        uint8_t reqAeMode = frame_settings.exists(ANDROID_CONTROL_AE_MODE) ?
+            frame_settings.find(ANDROID_CONTROL_AE_MODE).data.u8[0] :
+            ANDROID_CONTROL_AE_MODE_OFF;
+        bool isStillCapture = frame_settings.exists(ANDROID_CONTROL_CAPTURE_INTENT) &&
+            frame_settings.find(ANDROID_CONTROL_CAPTURE_INTENT).data.u8[0] ==
+            ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+        bool flashRequested = (reqFlashMode == ANDROID_FLASH_MODE_SINGLE) ||
+            (reqFlashMode != ANDROID_FLASH_MODE_TORCH &&
+             (reqAeMode == ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH ||
+              reqAeMode == ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH ||
+              reqAeMode == ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH_REDEYE));
+        if (isStillCapture && flashRequested) {
+            LOGD("strobe for flash still capture (flash mode %d, ae mode %d)",
+                    reqFlashMode, reqAeMode);
+            QCameraFlash::getInstance().fireStrobe(mCameraId, 400, 400);
+        }
     }
 
     /*af_trigger must come with a trigger id*/
@@ -9402,6 +9467,8 @@ int QCamera3HardwareInterface::translateToHalMetadata
     }
 
     if (frame_settings.exists(ANDROID_FLASH_MODE)) {
+        uint8_t reqFlashMode = frame_settings.find(ANDROID_FLASH_MODE).data.u8[0];
+        gLastFlashMode[mCameraId] = reqFlashMode;
         int32_t respectFlashMode = 1;
         if (frame_settings.exists(ANDROID_CONTROL_AE_MODE)) {
             uint8_t fwk_aeMode =
@@ -9413,7 +9480,7 @@ int QCamera3HardwareInterface::translateToHalMetadata
         }
         if (respectFlashMode) {
             int val = lookupHalName(FLASH_MODES_MAP, METADATA_MAP_SIZE(FLASH_MODES_MAP),
-                    (int)frame_settings.find(ANDROID_FLASH_MODE).data.u8[0]);
+                    (int)reqFlashMode);
             LOGH("flash mode after mapping %d", val);
             // To check: CAM_INTF_META_FLASH_MODE usage
             if (NAME_NOT_FOUND != val) {
@@ -9422,6 +9489,16 @@ int QCamera3HardwareInterface::translateToHalMetadata
                     rc = BAD_VALUE;
                 }
             }
+        }
+        /* msm_flash_init() rejects every libflash_pmic.so available for this
+         * board, so a LED mode handed to the daemon never reaches the kernel
+         * flash driver.  The video torch is a plain continuous LED, so drive
+         * the torch classdev from here regardless of who owns AE control.
+         * SINGLE is left alone: still captures are served by fireStrobe(). */
+        if (reqFlashMode == ANDROID_FLASH_MODE_TORCH) {
+            QCameraFlash::getInstance().setFlashMode(mCameraId, true, LED_FIRST);
+        } else if (reqFlashMode == ANDROID_FLASH_MODE_OFF) {
+            QCameraFlash::getInstance().setFlashMode(mCameraId, false, LED_FIRST);
         }
     }
 
