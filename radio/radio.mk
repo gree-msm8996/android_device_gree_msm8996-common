@@ -41,39 +41,16 @@ PRODUCT_COPY_FILES += \
 # persist.vendor.radio.mbn_path is deliberately NOT set: the mbn_sw loader
 # ignores it and scans the hardcoded /data/vendor/radio/modem_config path.
 # persist.vendor.radio.sw_mbn_loaded is RIL-managed state, not a config.
+#
+# Only vendor-prefixed properties belong here.  On Android 15 the non-vendor
+# persist.radio.* / persist.data.* / persist.rild.* props are system property
+# types: init parses /vendor/build.prop as vendor_init and rejects them with
+# "SELinux permission check failed".  Those are kept in
+# device/gree/msm8996-common/system.prop so they land in /system/build.prop.
 PRODUCT_PROPERTY_OVERRIDES += \
     persist.vendor.radio.sw_mbn_update=1 \
     persist.vendor.radio.sw_mbn_volte=1 \
     persist.vendor.radio.calls.on.ims=1 \
-    persist.radio.VT_ENABLE=1 \
-    persist.radio.VT_HYBRID_ENABLE=1 \
     persist.vendor.radio.cs_srv_type=1 \
     persist.vendor.radio.vdp_on_ims_cap=1 \
-    persist.vendor.radio.ims_retry_3gpp=1 \
-    persist.radio.volte.dan_support=true
-
-# Stock build.prop values that the Android 6 QCRIL and the data stack read by
-# their non-vendor names ("persist.radio.*", not "persist.vendor.radio.*").
-# Values already present in vendor_prop.mk are not repeated here.
-PRODUCT_PROPERTY_OVERRIDES += \
-    persist.radio.calls.on.ims=1 \
-    persist.radio.csvt.enabled=false \
-    persist.radio.custom_ecc=1 \
-    persist.radio.jbims=1 \
-    persist.radio.mt_sms_ack=20 \
-    persist.radio.rat_on=combine \
-    persist.radio.relay_oprt_change=1 \
-    persist.radio.sib16_support=1 \
-    persist.radio.start_ota_daemon=1 \
-    persist.rild.nitz_plmn= \
-    persist.rild.nitz_long_ons_0= \
-    persist.rild.nitz_long_ons_1= \
-    persist.rild.nitz_long_ons_2= \
-    persist.rild.nitz_long_ons_3= \
-    persist.rild.nitz_short_ons_0= \
-    persist.rild.nitz_short_ons_1= \
-    persist.rild.nitz_short_ons_2= \
-    persist.rild.nitz_short_ons_3= \
-    persist.cne.feature=1 \
-    persist.net.doxlat=true \
-    persist.sys.ssr.restart_level=related
+    persist.vendor.radio.ims_retry_3gpp=1
