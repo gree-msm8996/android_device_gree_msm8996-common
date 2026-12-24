@@ -40,3 +40,9 @@ persist.imx362.line              u:object_r:vendor_camera_debug_prop:s0 exact st
 # Legacy Goodix props rewritten to vendor.* in stock fingerprint blobs.
 vendor.fp.                  u:object_r:vendor_fp_prop:s0
 vendor.boot_done            u:object_r:vendor_fp_prop:s0 exact string
+
+# Legacy IMS property names read by ims_rtp_daemon. The first one is a typo
+# baked into the blob ("perist."); without a label property_service denies
+# the lookup and the daemon logs "Access denied finding property".
+perist.vendor.ims.enable_rateadapt u:object_r:vendor_qcom_ims_prop:s0 exact string
+persist.set.rx_delay              u:object_r:vendor_qcom_ims_prop:s0 exact string
