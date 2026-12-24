@@ -4,3 +4,9 @@
 #   neverallow * default_android_vndservice:service_manager *;
 # 所以服务名到类型的映射写在 vndservice_contexts 里，不能挂在默认标签上。
 type goodix_fp_service, vndservice_manager_type;
+
+# Legacy fingerprint.qcom.so polls getService("fingerprint") on
+# /dev/vndbinder (the real AIDL fingerprint framework service lives on the
+# system servicemanager, so the probe returns null).  Label it explicitly so
+# the lookup is not rejected against default_android_vndservice.
+type fingerprint_probe_service, vndservice_manager_type;

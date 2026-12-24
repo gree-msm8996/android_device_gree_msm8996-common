@@ -1,2 +1,4 @@
 # goodix.fp 由 gx_fpd 注册到 vndservicemanager（/dev/vndbinder）。
 goodix.fp u:object_r:goodix_fp_service:s0
+# fingerprint.qcom.so 在 vndservicemanager 上探测 "fingerprint"（系统侧服务名）。
+fingerprint u:object_r:fingerprint_probe_service:s0

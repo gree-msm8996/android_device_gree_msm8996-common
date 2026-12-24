@@ -17,6 +17,12 @@ vndbinder_use(hal_fingerprint_default)
 # 算法线程 NotifyClients() 在 null this + 0x1d4 处 SIGSEGV。
 allow hal_fingerprint_default goodix_fp_service:service_manager { add find };
 
+# Stock fingerprint HAL probes for the framework "fingerprint" service on
+# /dev/vndbinder (it only exists on the system servicemanager).  The service
+# name is labeled fingerprint_probe_service in vndservice_contexts; allowing
+# find keeps the probe returning null instead of spamming default_* denials.
+allow hal_fingerprint_default fingerprint_probe_service:service_manager find;
+
 # Allow hal_fingerprint_default to open firmware images
 r_dir_file(hal_fingerprint_default, firmware_file)
 
