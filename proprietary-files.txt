@@ -596,7 +596,7 @@ vendor/lib64/vendor.qti.hardware.alarm@1.0.so|5761eae471e8dcd94ce139e831a1aa5b23
 -system_ext/etc/permissions/qti_permissions.xml:system_ext/etc/permissions/qti_permissions.xml
 vendor/bin/irsc_util
 vendor/lib64/libdiag.so
-vendor/lib64/libdsi_netctrl.so|38a5d4dc20323d7d9d2726bac5b4eda62f6d7867
+vendor/lib64/libdsi_netctrl.so|3908c889cc97871ec1c8a840a7aca7d57867dc5a
 vendor/lib64/libdsutils.so|b0bf0765d0693ea93b3db10e0ad0603a893dc2ac
 vendor/lib64/libidl.so|1acb92db813d440b21a7492e281085bff21ff2ef
 vendor/lib64/libqcci_legacy.so
@@ -609,7 +609,7 @@ vendor/lib64/libqmi_csi.so|dc6cab6ec4f8720f6cf707e3f686d2ef29817ace
 vendor/lib64/libqmi_encdec.so|dc537a87d9cb9a89755a3e70fc8affeda11b9a66
 vendor/lib64/libqmi.so|359079f7ced6e93c6acc2eeec830e3d46095a6a7
 vendor/lib64/libqminvapi.so
-vendor/lib64/libqmiservices.so|d10eef316cc67ce81ec58bb6288785fa02fd4202
+vendor/lib64/libqmiservices.so|f3186660c8eaeb0b1d6b27346defd2f8b34ab37d
 vendor/lib64/libsmemlog.so|63ec11ff7660447465bc9905a8c1967fa2a1729f
 vendor/lib/libdiag.so
 vendor/lib/libdsi_netctrl.so
@@ -650,7 +650,12 @@ vendor/lib/libqmi_cci.so|a921e84ec500f7cfb7fe88a4ffba149581410a44
 -system_ext/framework/qti-telephony-common.jar:system_ext/framework/qti-telephony-common.jar|b1953a3599255f08f1785c677d22810f65e0167b
 -system_ext/priv-app/qcrilmsgtunnel/qcrilmsgtunnel.apk:system_ext/priv-app/qcrilmsgtunnel/qcrilmsgtunnel.apk
 vendor/bin/ATFWD-daemon
-vendor/bin/netmgrd|73017e3099f3550f72a68c7aa0012c62e500f324
+# netmgrd and its netmgr_common/nlnetmgr libraries must match the Xiaomi
+# libqmiservices WDS service version (1.175); the older leeco netmgrd asks
+# for WDS 1.127 and fails QMI WDS/route-lookup client init with rc=-17.
+vendor/bin/netmgrd|8752fb8cb74bd402a13ff291b7d2074415350984
+vendor/lib64/libnetmgr_common.so|0a6e86949eb2cc89a3061e9dc38972dda451ec73
+vendor/lib64/libnlnetmgr.so|54adfd21e03c05946007618150be6fc1eea5f8fd
 -vendor/bin/qmuxd|5dd12ed0634752ef969e33b10b9d0aea27061ed3
 vendor/bin/qti
 vendor/bin/rmt_storage
@@ -666,7 +671,7 @@ vendor/etc/data/netmgr_config.xml
 vendor/lib64/libconfigdb.so|ab5184ff4ab95401a91ad4ebecbd10072a8e40bd
 vendor/lib64/liblqe.so|8a44381500a43a7a24f712aac14e3e4b80b8bcec
 vendor/lib64/libmdmdetect.so|0db36a0d6662b5cf327e4c9b78bf71aee7baa3a0
-vendor/lib64/libnetmgr.so|1c35ff8c00e3d97f8650447c4cc08142bf45dcb9
+vendor/lib64/libnetmgr.so|b6a1f48ed8917e2b7cc51fd4fa4b21524688d3e6
 vendor/lib64/libqcmaputils.so|fc2c61ffc23950ffa5c6abe2c45ac9a2a0529c90
 vendor/lib64/libqsocket.so|3799e723be152c31c270f93a64e2865c0d9e86c4
 vendor/lib64/libqrtr.so|83676274fde1056a0507b4100a3a5423f5af5021
