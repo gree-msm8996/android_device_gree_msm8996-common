@@ -1,0 +1,3 @@
+# Legacy IMS RTP daemon originally ran as root on the stock 7.1 firmware.
+# It needs raw sockets for its runtime RTP/IPC paths.
+allow hal_imsrtp self:capability net_raw;
